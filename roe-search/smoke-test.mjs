@@ -5,10 +5,11 @@
  * 34357ed did in April) fails loudly. A few checks also pin behaviour: search
  * ranking, On This Day (today's Pacific date, and the fallback), /latest
  * skipping unfinished episodes, the header photo and the Leaflet and Fuse files
- * the pages use, the .m4a audio path (the oldest show) with its validators, the
- * map's cache header, and the http and www redirects with HSTS. Read-only; 31
- * requests (28 against another address), and one more with ADMIN_PASSWORD set
- * (search ranking needs the admin password).
+ * the pages use, the map's globe and its three.js modules, the .m4a audio path
+ * (the oldest show) with its validators, the map's cache header, and the http
+ * and www redirects with HSTS. Read-only; 37 requests (34 against another
+ * address), and one more with ADMIN_PASSWORD set (search ranking needs the
+ * admin password).
  *
  *   npm run smoke                 # https://rollovereasy.org
  *   node smoke-test.mjs http://roe.localhost:8791
@@ -66,6 +67,32 @@ for (const [path, integrity] of vendor) {
 			: !/^text\/(javascript|css)/.test(res.headers.get('content-type') || '') ? `content-type ${res.headers.get('content-type')}`
 			: !/immutable/.test(res.headers.get('cache-control') || '') ? `Cache-Control is ${JSON.stringify(res.headers.get('cache-control'))}`
 			: `sha384-${createHash('sha384').update(body).digest('base64')}` !== integrity ? 'not the bytes its integrity hash names' : null);
+}
+// The map page's globe: Tiny SF's page and the three.js modules its importmap names. Static files
+// (scripts/sync-globe.sh) whose names carry their version, so kept for good, and framed by this site only.
+const immutable = res => /immutable/.test(res.headers.get('cache-control') || '') ? null : `Cache-Control is ${JSON.stringify(res.headers.get('cache-control'))}`;
+const globePath = String(pages['/map'] || '').match(/<iframe id="globe" src="(\/globe\/tiny-sf-[0-9a-f]+\.html)\?embed"/)?.[1];
+if (!globePath) failures.push('globe: the map page frames no /globe/tiny-sf-<commit>.html');
+else {
+	const globe = String(await check('globe page', globePath, (res, body) =>
+		res.status !== 200 ? `status ${res.status}`
+			: !/^text\/html/.test(res.headers.get('content-type') || '') ? `content-type ${res.headers.get('content-type')}`
+			: res.headers.get('x-frame-options') !== 'SAMEORIGIN' ? `X-Frame-Options is ${JSON.stringify(res.headers.get('x-frame-options'))}`
+			: /cdn\.jsdelivr\.net|fonts\.googleapis\.com/.test(body) ? 'still loads three.js or fonts from a CDN'
+			: immutable(res)) || '');
+	const three = globe.match(/"three": "(\/globe\/three-[\d.]+\/)three\.module\.js"/)?.[1];
+	const addons = globe.match(/"three\/addons\/": "(\/globe\/three-[\d.]+\/addons\/)"/)?.[1];
+	if (!three || !addons) failures.push(`globe page: its importmap doesn't point at /globe/three-<version>/`);
+	else {
+		const modules = [three + 'three.module.js', three + 'three.core.js',
+			...new Set([...globe.matchAll(/['"]three\/addons\/([^'"]+)['"]/g)].map(m => addons + m[1]))];
+		for (const path of modules) {
+			await check(`globe ${path}`, path, res =>
+				res.status !== 200 ? `status ${res.status}`
+					: !/^text\/javascript/.test(res.headers.get('content-type') || '') ? `content-type ${res.headers.get('content-type')}`
+					: immutable(res));
+		}
+	}
 }
 await check('robots.txt', '/robots.txt', (res, body) =>
 	res.status !== 200 ? `status ${res.status}` : !/Disallow: \//.test(body) ? 'does not block crawlers' : null);
@@ -158,7 +185,7 @@ if (process.env.ADMIN_PASSWORD && PASSWORD_SAFE) {
 }
 await check('/api/guests', '/api/guests', (res, body) =>
 	res.status !== 200 ? `status ${res.status}` : !Array.isArray(body?.guests) || body.guests.length === 0 ? 'no guests' : null);
-// About 1 MB, so browsers should keep a copy.
+// Browsers should keep a copy (an hour).
 const map = await check('/api/map-places', '/api/map-places', (res, body) =>
 	res.status !== 200 ? `status ${res.status}`
 		: !Array.isArray(body?.places) || body.places.length === 0 ? 'no places'

@@ -6,8 +6,6 @@
 	<title>Map - Roll Over Easy</title>
 	<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>">
 	<script>if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())); // none of these pages uses one; clear any that another local project left on this origin</script>
-	<link rel="stylesheet" href="/vendor/leaflet-1.9.4.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" />
-	<script defer src="/vendor/leaflet-1.9.4.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH"></script>
 	<script defer src="/vendor/fuse-7.0.0.min.js" integrity="sha384-PCSoOZTpbkikBEtd/+uV3WNdc676i9KUf01KOA8CnJotvlx8rRrETbDuwdjqTYvt"></script>
 	<style>
 		* { box-sizing: border-box; margin: 0; padding: 0; }
@@ -70,66 +68,90 @@
 			.hero h1 { font-size: 1.6rem; }
 		}
 
-		#map {
+		/* The globe (Tiny SF, synced in by scripts/sync-globe.sh) fills the window under the header, in a
+		   frame; the search box, buttons and the place card sit over it. */
+		#stage {
 			flex: 1;
+			position: relative;
+			min-height: 0;
+			overflow: hidden;
 		}
-		/* The map fills the window, so draw its ring inside, over the tiles. */
-		#map:focus-visible { outline-offset: -2px; }
+		#globe {
+			position: absolute;
+			inset: 0;
+			width: 100%;
+			height: 100%;
+			border: 0;
+			display: block;
+		}
+		/* The globe fills the window, so draw its ring inside. */
+		#stage #globe:focus-visible { outline-offset: -2px; box-shadow: none; }
 
-		.leaflet-popup-content-wrapper {
-			border-radius: 6px;
+		/* Over the globe until it's up (its own loader names the iOS app), and when it can't load. The sky is
+		   Tiny SF's. */
+		#globe-cover {
+			position: absolute;
+			inset: 0;
+			z-index: 2;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			padding: 16px;
+			background: radial-gradient(130% 95% at 50% 108%, #ffe6ad 0%, #ffd3de 20%, #a6e0ff 50%, #4fb4f2 100%);
+			transition: opacity 0.4s ease, visibility 0s 0.4s;
+		}
+		#globe-cover.gone { opacity: 0; visibility: hidden; pointer-events: none; }
+		.cover-card {
+			background: #fff;
+			border-radius: 8px;
 			box-shadow: 0 2px 12px rgba(0,0,0,0.15);
-		}
-
-		.place-popup h3 {
+			padding: 14px 20px;
+			max-width: 320px;
 			font-size: 14px;
-			font-weight: 600;
-			margin-bottom: 6px;
+			line-height: 1.45;
+			color: #555;
+			text-align: center;
 		}
-
-		.place-popup .count {
-			font-size: 12px;
-			color: #777;
-			margin-bottom: 8px;
+		.cover-card button {
+			margin-top: 10px;
+			font: inherit;
+			font-size: 14px;
+			font-weight: 500;
+			padding: 6px 16px;
+			border-radius: 6px;
+			border: 1px solid #c44d02;
+			background: #fff;
+			color: #c44d02;
+			cursor: pointer;
 		}
-
-		.place-popup ul {
-			list-style: none;
-			max-height: 180px;
-			overflow-y: auto;
-		}
-
-		.place-popup ul li {
-			font-size: 12px;
-			padding: 3px 0;
-			border-bottom: 1px solid #f0f0f0;
-		}
-
-		.place-popup ul li:last-child { border-bottom: none; }
-
-		.place-popup ul li a {
-			color: #2563eb;
-			text-decoration: none;
-		}
-
-		.place-popup ul li a:hover { text-decoration: underline; }
-
-		.place-popup ul li .ep-date {
-			color: #6b6b6b;
-			font-size: 11px;
-			margin-left: 4px;
-		}
+		.cover-card button:hover { background: #fbeee6; }
+		.cover-card button[hidden] { display: none; }
 
 		.map-search {
+			position: absolute;
+			top: 10px;
+			left: 10px;
+			z-index: 5;
 			background: #fff;
 			border-radius: 6px;
 			box-shadow: 0 2px 8px rgba(0,0,0,0.18);
-			overflow: visible;
 			width: 240px;
 			font-family: inherit;
 		}
-		/* The input has no outline of its own; ring the whole box instead. */
-		.map-search:has(input:focus-visible) { outline: 2px solid #505050; outline-offset: 2px; }
+		/* Over the globe's busy colours (orange pins, pastel streets): a dark ring with a white edge shows on
+		   anything. The input has no outline of its own; ring the whole box instead. */
+		#stage :focus-visible, .map-search:has(input:focus-visible) {
+			outline: 2px solid #1f1f1f;
+			outline-offset: 2px;
+			box-shadow: 0 0 0 2px #fff;
+		}
+		.map-search input:focus-visible { outline: none; box-shadow: none; }
+		/* While a sheet covers the globe on a phone, its controls give the place the whole strip above it. */
+		body.sheet-open .map-search, body.sheet-open #btn-north { visibility: hidden; }
+		.visually-hidden {
+			position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+			overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+		}
 		.map-search input {
 			width: 100%;
 			border: none;
@@ -179,24 +201,60 @@
 			.map-search { width: calc(100vw - 80px); }
 		}
 
+		/* Back to the whole city, north up (the globe's own controls zoom and spin). */
+		#btn-north {
+			position: absolute;
+			top: 10px;
+			right: 10px;
+			z-index: 5;
+			width: 40px;
+			height: 40px;
+			border-radius: 50%;
+			border: none;
+			background: #fff;
+			color: #2c2c2c;
+			box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+			cursor: pointer;
+			display: grid;
+			place-items: center;
+		}
+		#btn-north:hover { background: #f6f6f6; }
+		#btn-north[hidden] { display: none; }   /* until the globe is up */
+		#btn-north svg { width: 24px; height: 24px; }
+
+		/* Embedded, the globe hides its own credits line, and OpenStreetMap's licence asks for one. */
+		.globe-credits {
+			position: absolute;
+			left: 6px;
+			bottom: 4px;
+			z-index: 3;
+			font-size: 10px;
+			color: #333;
+			background: rgba(255,255,255,0.75);
+			padding: 1px 6px;
+			border-radius: 4px;
+		}
+		.globe-credits a { color: inherit; }
+
 		#loading {
 			position: absolute;
-			top: 50%;
 			left: 50%;
-			transform: translate(-50%, -50%);
+			bottom: 28px;
+			transform: translateX(-50%);
+			z-index: 4;
 			background: #fff;
-			padding: 16px 24px;
-			border-radius: 8px;
+			padding: 8px 14px;
+			border-radius: 16px;
 			box-shadow: 0 2px 12px rgba(0,0,0,0.15);
-			z-index: 1000;
-			font-size: 14px;
+			font-size: 13px;
 			color: #555;
+			white-space: nowrap;
 		}
 
 		.place-detail { font-family: inherit; }
-		.place-detail h3 { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+		.place-detail h3 { font-size: 15px; font-weight: 600; margin-bottom: 4px; padding-right: 24px; }
 		.place-detail .pd-count { font-size: 12px; color: #777; margin-bottom: 8px; }
-		.place-detail .pd-copy-link { font: 500 11px inherit; color: #c44d02; background: none;
+		.place-detail .pd-copy-link { font: inherit; font-size: 11px; font-weight: 500; color: #c44d02; background: none;
 			border: 1px solid #e0b89c; border-radius: 4px; padding: 1px 6px; margin-left: 6px;
 			cursor: pointer; vertical-align: middle; position: relative; }
 		/* A tap target over 24 px tall around the small button, without changing its look. */
@@ -209,7 +267,7 @@
 		.place-detail .pd-narrative .pd-lab { font-weight: 600; color: #c44d02; }
 		.place-detail .pd-arc { font-style: italic; color: #555; margin-top: 4px; }
 		.place-detail .pd-note { font-size: 12px; color: #999; font-style: italic; margin-bottom: 8px; }
-		.place-detail ul { list-style: none; max-height: 160px; overflow-y: auto; }
+		.place-detail ul { list-style: none; }   /* the card and the sheet scroll as a whole */
 		.place-detail li { font-size: 12px; padding: 4px 0; border-bottom: 1px solid #f0f0f0; }
 		.place-detail li:last-child { border-bottom: none; }
 		.place-detail li a { color: #2563eb; text-decoration: none; }
@@ -219,27 +277,42 @@
 		  margin-left: 4px; color: #fff; vertical-align: middle; }
 		.pd-loading { font-size: 12px; color: #777; padding: 4px 0; }
 
+		.pd-close {
+		  position: absolute; top: 5px; right: 5px; width: 28px; height: 28px; padding: 0;
+		  font-size: 22px; background: none; border: none; cursor: pointer; color: #777; line-height: 1;
+		}
+
+		/* Desktop: the place card docked at the top right, under the north-up button, with the globe live
+		   beside it. */
+		#pd-card {
+		  position: absolute; top: 60px; right: 10px; z-index: 6;
+		  width: min(340px, 44%); max-height: calc(100% - 70px); overflow-y: auto;
+		  background: #fff; border-radius: 8px; box-shadow: 0 2px 14px rgba(0,0,0,0.2);
+		  padding: 14px 16px;
+		}
+		#pd-card[hidden] { display: none; }
+
+		/* Phones: the place card is a bottom sheet. */
 		#pd-sheet {
 		  position: fixed; left: 0; right: 0; bottom: 0; z-index: 2000;
 		  background: #fff; border-radius: 12px 12px 0 0;
 		  box-shadow: 0 -2px 16px rgba(0,0,0,0.25);
 		  padding: 16px 18px calc(16px + env(safe-area-inset-bottom));
-		  max-height: 75vh;
-		  max-height: min(75vh, calc(100dvh - 280px)); overflow-y: auto; /* short phones keep some map above it */
+		  /* Half the screen at most (it scrolls), so the strip of globe above it is tall enough, and low enough on the
+		     planet, for the place to be seen from above rather than edge-on at the horizon. */
+		  max-height: 50vh;
+		  max-height: min(50dvh, calc(100dvh - 340px)); overflow-y: auto;
 		  transform: translateY(100%); transition: transform 0.25s ease, visibility 0s 0.25s;
 		  visibility: hidden; /* closed: out of the tab order, once it has slid away */
 		}
 		#pd-sheet.open { transform: translateY(0); visibility: visible; transition: transform 0.25s ease; }
-		#pd-sheet .pd-close {
-		  position: absolute; top: 5px; right: 5px; width: 28px; height: 28px; padding: 0;
-		  font-size: 22px; background: none; border: none; cursor: pointer; color: #777; line-height: 1;
-		}
+		#pd-sheet:focus { outline: none; }   /* focused on opening for screen readers; its × and links show their own rings */
 		#pd-backdrop {
-		  position: fixed; inset: 0; background: rgba(0,0,0,0.35); z-index: 1999;
+		  position: fixed; inset: 0; background: rgba(0,0,0,0.2); z-index: 1999;
 		  opacity: 0; pointer-events: none; transition: opacity 0.25s ease;
 		}
 		#pd-backdrop.open { opacity: 1; pointer-events: auto; }
-		/* "Reduce motion": no sliding sheet or fades; openPlace skips the fly-to as well. */
+		/* "Reduce motion": no sliding sheet or fades. Tiny SF reads it too: instant flights, still traffic and boats. */
 		@media (prefers-reduced-motion: reduce) {
 			*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 		}
@@ -254,35 +327,75 @@
 			<nav aria-label="Main navigation"><a href="/episodes">Episodes</a> · <a href="/map" aria-current="page">Map</a></nav>
 		</div>
 	</div>
-	<div id="map"></div>
-	<div id="loading">Loading places…</div>
+	<main id="stage">
+		<!-- scripts/sync-globe.sh points this at the newest copy of the globe -->
+		<!-- inert until it's up: under the cover it can't be reached by Tab or read out -->
+		<iframe id="globe" src="/globe/tiny-sf-caecccf.html?embed" title="Globe of the places mentioned on the show" inert></iframe>
+		<div id="globe-cover" role="status">
+			<div class="cover-card">
+				<p id="globe-msg">Loading the globe…</p>
+				<button type="button" id="globe-retry" hidden>Try again</button>
+			</div>
+		</div>
+		<div class="map-search" role="search">
+			<input type="search" placeholder="Search a place…" autocomplete="off" spellcheck="false" aria-label="Search places"
+				role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="place-results" disabled>
+			<ul id="place-results" class="map-search-results hidden" role="listbox" aria-label="Matching places"></ul>
+			<div id="search-status" class="visually-hidden" role="status"></div>
+		</div>
+		<button type="button" id="btn-north" aria-label="Show the whole city, north up" title="Whole city, north up" hidden>
+			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l5 15-5-3.2L7 18z" fill="#c44d02"/><path d="M12 3l5 15-5-3.2z" fill="#e85d04"/></svg>
+		</button>
+		<div class="globe-credits">Globe: Tiny SF · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · Elevation: USGS / Mapzen</div>
+		<div id="loading" role="status">Loading places…</div>
+		<aside id="pd-card" aria-label="Place detail" hidden>
+			<button type="button" class="pd-close" aria-label="Close">&times;</button>
+			<div id="pd-card-body"></div>
+		</aside>
+	</main>
 	<div id="pd-backdrop"></div>
-	<div id="pd-sheet" role="dialog" aria-modal="true" aria-label="Place detail">
-	  <button class="pd-close" aria-label="Close">&times;</button>
+	<div id="pd-sheet" role="dialog" aria-modal="true" aria-label="Place detail" tabindex="-1">
+	  <button type="button" class="pd-close" aria-label="Close">&times;</button>
 	  <div id="pd-sheet-body"></div>
 	</div>
 
-	<!-- A module runs after the deferred Leaflet and Fuse above, so the page draws before they arrive -->
+	<!-- A module runs after the deferred Fuse above, so the page draws before it arrives -->
 	<script type="module">
-		if (typeof L === 'undefined' || typeof Fuse === 'undefined') {
-			document.getElementById('loading').textContent = "Couldn't load the map. Reload the page to try again.";
-			document.getElementById('place-count').textContent = 'places unavailable';
-			throw new Error('Leaflet or Fuse did not load');
-		}
+		// The globe is Tiny SF's page in a same-origin frame, driven the way the iOS app drives it: window.tinySF
+		// in the frame (setPins, lookAt, setAlertPin, setView, setActive), and its messages to this page as
+		// { tinySF: { type: 'ready' | 'tap' | 'mapTap' | 'error' } }. ~/code/tiny-sf's CLAUDE.md, "Framed by a web page".
+		const GLOBE_READY_WAIT = 30000;   // ms before a globe that hasn't said 'ready' counts as failed
+		const GLOBE_SLOW = 8000;          // ms before the cover says it's still coming
+		const CLOSE_DIST = 15;            // how close a picked place is shown (camera to planet centre; the closest is 13.2)
+		const PIN_COLOR = '#e85d04';
+		// The open place's pin: dark, so it stands out from the orange by brightness, not only hue, and the
+		// biggest, so it draws on top (Tiny SF draws bigger pins over smaller ones).
+		const PICKED_COLOR = '#1f1f1f', PICKED_SIZE = 1.9;
+		const PIN_GROW = 1.5;             // how much pins grow close in (the app's few pins grow 3×; 1,600 at 3× bury the streets)
 
-		const SearchControl = L.Control.extend({
-			options: { position: 'topleft' },
-			onAdd() {
-				const container = L.DomUtil.create('div', 'map-search leaflet-bar');
-				container.innerHTML = `
-					<input type="search" placeholder="Search a place…" autocomplete="off" spellcheck="false" aria-label="Search places">
-					<ul class="map-search-results hidden" role="listbox"></ul>
-				`;
-				L.DomEvent.disableClickPropagation(container);
-				L.DomEvent.disableScrollPropagation(container);
-				return container;
-			},
-		});
+		const frame = document.getElementById('globe');
+		const cover = document.getElementById('globe-cover');
+		const coverMsg = document.getElementById('globe-msg');
+		const retryBtn = document.getElementById('globe-retry');
+		const searchBox = document.querySelector('.map-search');
+		const input = searchBox.querySelector('input');
+		const list = searchBox.querySelector('.map-search-results');
+		const pdSheet = document.getElementById('pd-sheet');
+		const pdBackdrop = document.getElementById('pd-backdrop');
+		const pdSheetBody = document.getElementById('pd-sheet-body');
+		const pdCard = document.getElementById('pd-card');
+		const pdCardBody = document.getElementById('pd-card-body');
+		const northBtn = document.getElementById('btn-north');
+		const searchStatus = document.getElementById('search-status');
+		const isMobile = () => window.matchMedia('(max-width: 640px)').matches;
+
+		let places = [], byName = new Map(), maxCount = 1, fuseIndex = null;
+		let globe = null, readyTimer = null, slowTimer = null;   // globe: the frame's tinySF, once it has said 'ready'
+		let openName = null, detailRequestId = 0;
+		let returnFocus = null;   // what had focus when the card opened, to go back to when it closes
+		// The place to show on the globe once it's up and, on a phone, once the sheet has its content (and so its
+		// height, which decides how far up the place goes).
+		let flyTarget = null, sheetSettled = false;
 
 		function debounce(fn, ms) {
 			let t = null;
@@ -292,78 +405,131 @@
 			};
 		}
 
-		function renderSearchResults(listEl, hits) {
-			if (hits.length === 0) {
-				listEl.innerHTML = '<li class="empty">No matching places.</li>';
-				listEl.classList.remove('hidden');
-				return;
-			}
-			listEl.innerHTML = hits.map((h, i) => {
-				const p = h.item;
-				const plural = p.episode_count === 1 ? 'episode' : 'episodes';
-				return `<li role="option" data-name="${escapeHtml(p.name)}"${i === 0 ? ' class="active"' : ''}>
-					${escapeHtml(p.name)}
-					<span class="ep-count">${p.episode_count} ${plural}</span>
-				</li>`;
-			}).join('');
-			listEl.classList.remove('hidden');
-		}
-
-		// Search results and ?place= links open a place the same way: the marker's click
-		// handler (bottom sheet on phones, detail popup on desktop). On phones the sheet
-		// covers the bottom of the map, so the place is centred in the strip above it
-		// once the sheet has its content (openPlaceDetail).
-		let centreOnOpen = null;
-		function openPlace(circle) {
-			if (isMobile()) {
-				centreOnOpen = { name: circle.placeName, latlng: circle.getLatLng() };
-				circle.fire('click');
-			} else {
-				// The popup opens once the map has arrived, so its own auto-pan can make room
-				// for it under the header (set first: setView without animation ends at once)
-				map.once('moveend', () => circle.fire('click'));
-				flyToPlace(circle.getLatLng());
-			}
-		}
-		function flyToPlace(latlng) {
-			if (reducedMotion.matches) map.setView(latlng, 17, { animate: false });
-			else map.flyTo(latlng, 17, { duration: 0.6 });
-		}
-		function centreAboveSheet(latlng) {
-			const zoom = 17;
-			const box = map.getContainer().getBoundingClientRect();
-			// The strip of map left to see: below the search box, above the sheet
-			const top = Math.max(box.top, document.querySelector('.map-search')?.getBoundingClientRect().bottom ?? box.top);
-			const bottom = Math.max(top + 40, Math.min(box.bottom, window.innerHeight - pdSheet.offsetHeight));
-			// The map's centre sits this far below the place, which then sits mid-way down the strip
-			const shift = box.top + box.height / 2 - (top + bottom) / 2;
-			flyToPlace(map.unproject(map.project(latlng, zoom).add([0, shift]), zoom));
-		}
-
-		function selectResult(name, input, list) {
-			const marker = markersByName.get(name);
-			if (!marker) return;
-			openPlace(marker);
-			input.value = '';
-			list.classList.add('hidden');
-			list.innerHTML = '';
-			if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
-				input.blur();
-			}
-		}
-
-		function moveActive(list, dir) {
-			const rows = [...list.querySelectorAll('li[data-name]')];
-			if (rows.length === 0) return;
-			const currentIdx = rows.findIndex(r => r.classList.contains('active'));
-			const nextIdx = ((currentIdx === -1 ? 0 : currentIdx + dir) + rows.length) % rows.length;
-			rows.forEach((r, i) => r.classList.toggle('active', i === nextIdx));
-			rows[nextIdx].scrollIntoView({ block: 'nearest' });
-		}
-
 		function escapeHtml(str) {
 			return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 		}
+
+		// ---------- The globe ----------
+
+		function waitForGlobe() {
+			clearTimeout(readyTimer);
+			clearTimeout(slowTimer);
+			readyTimer = setTimeout(globeFailed, GLOBE_READY_WAIT);
+			slowTimer = setTimeout(() => {
+				if (!globe) coverMsg.textContent = 'Still loading the globe… You can search for a place meanwhile.';
+			}, GLOBE_SLOW);
+		}
+		function globeFailed() {
+			if (globe) return;
+			clearTimeout(readyTimer);
+			clearTimeout(slowTimer);
+			cover.classList.remove('gone');
+			frame.inert = true;
+			northBtn.hidden = true;
+			coverMsg.textContent = "The globe couldn't load. You can still search for a place.";
+			retryBtn.hidden = false;
+		}
+		retryBtn.addEventListener('click', () => {
+			coverMsg.textContent = 'Loading the globe…';
+			retryBtn.hidden = true;
+			frame.src = frame.src;
+			waitForGlobe();
+		});
+		waitForGlobe();
+
+		// A late 'ready' (after the wait, or a retry) still brings the globe up.
+		function onGlobeReady() {
+			const g = frame.contentWindow?.tinySF;
+			if (!g) return;
+			clearTimeout(readyTimer);
+			clearTimeout(slowTimer);
+			globe = g;
+			g.setView('city', false);
+			sendPins();
+			const w = frame.contentWindow;   // same origin: keys and taps in the globe reach this page's handlers
+			w.addEventListener('keydown', onKeys);
+			w.addEventListener('pointerdown', hideResults);
+			showPinUnderMouse(w);
+			cover.classList.add('gone');
+			frame.inert = false;
+			northBtn.hidden = false;
+			retryBtn.hidden = true;
+			if (openName) flyTarget = byName.get(openName) || null;   // a card opened before the globe was up
+			tryFly();
+		}
+
+		// With the hover popup gone, a mouse over a pin still says it's one: the pointer cursor and the place's name
+		// as a tooltip. One look a frame, with the globe's own tap test.
+		function showPinUnderMouse(w) {
+			const canvas = w.document.querySelector('canvas');
+			let queued = false, x = 0, y = 0;
+			w.addEventListener('pointermove', (e) => {
+				if (e.pointerType !== 'mouse' || !canvas) return;
+				x = e.clientX; y = e.clientY;
+				if (queued) return;
+				queued = true;
+				w.requestAnimationFrame(() => {
+					queued = false;
+					const id = globe?.pickPin(x, y);
+					canvas.style.cursor = id ? 'pointer' : '';
+					if (id) canvas.title = id; else canvas.removeAttribute('title');
+				});
+			});
+		}
+
+		window.addEventListener('message', (e) => {
+			if (e.source !== frame.contentWindow || e.origin !== location.origin) return;
+			const m = e.data?.tinySF;
+			if (!m) return;
+			if (m.type === 'ready') onGlobeReady();
+			else if (m.type === 'error') globeFailed();
+			else if (m.type === 'tap') {
+				hideResults();
+				const p = byName.get(m.id);
+				if (p) openPlace(p);
+			} else if (m.type === 'mapTap') {
+				hideResults();
+				// A tap on the globe away from the pins closes the desktop card, as a map click closed the popup.
+				// (On a phone the sheet's backdrop takes that tap.)
+				if (!isMobile()) closeDetail();
+			}
+		});
+
+		// Every place is a pin, bigger the more episodes mention it (as the old map's circles were: about 4× from
+		// the least to the most), and the open place's pin dark and on top.
+		function sendPins() {
+			if (!globe || places.length === 0) return;
+			globe.setPins(places.map(p => p.name === openName
+				? { id: p.name, lat: p.lat, lng: p.lng, color: PICKED_COLOR, size: PICKED_SIZE }
+				: { id: p.name, lat: p.lat, lng: p.lng, color: PIN_COLOR, size: 0.3 + 1.3 * Math.sqrt(p.episode_count / maxCount) }
+			), { grow: PIN_GROW });
+		}
+
+		// How far above the middle of the globe the place should sit so the sheet leaves it in view: the middle of
+		// the strip of globe above the top of the sheet (the search box and north-up button hide while it's open).
+		function liftAboveSheet() {
+			const box = frame.getBoundingClientRect();
+			const bottom = Math.max(box.top + 40, Math.min(box.bottom, window.innerHeight - pdSheet.offsetHeight));
+			return Math.max(0, box.height / 2 - (bottom - box.top) / 2);
+		}
+
+		function tryFly() {
+			const p = flyTarget;
+			if (!p || !globe || (isMobile() && !sheetSettled)) return;
+			flyTarget = null;
+			if (!globe.setAlertPin(p.lat, p.lng)) return;   // off the globe: outside San Francisco
+			// Close in, but never farther out than the view already is.
+			const dist = Math.min(globe.camera.position.length(), CLOSE_DIST);
+			globe.lookAt(p.lat, p.lng, { dist, above: isMobile() ? liftAboveSheet() : 0 });
+			// Under the sheet the globe stops drawing (the flight just sent still runs to its end).
+			if (isMobile()) globe.setActive(false);
+		}
+
+		northBtn.addEventListener('click', () => {
+			if (globe) globe.setView('city', true);
+		});
+
+		// ---------- The place card ----------
 
 		const SENTIMENT_COLORS = {
 		  positive: '#3a9d4a', negative: '#c0392b',
@@ -420,34 +586,15 @@
 		  const items = data.series.slice().sort((a, b) => b.date.localeCompare(a.date)).map(s => {
 		    const t = escapeHtml(s.title || s.date);
 		    const chip = s.label && s.label !== 'unknown'
-		      ? `<span class="pd-chip" style="background:${SENTIMENT_COLORS[s.label] || '#999'}">${escapeHtml(s.label)}</span>` : '';
+		      ? `<span class="pd-chip" style="background:${Object.hasOwn(SENTIMENT_COLORS, s.label) ? SENTIMENT_COLORS[s.label] : '#999'}">${escapeHtml(s.label)}</span>` : '';
 		    const href = s.snippet_start_ms != null
-		      ? `/?episode=${encodeURIComponent(s.episode_id)}&t=${s.snippet_start_ms}`
+		      ? `/?episode=${encodeURIComponent(s.episode_id)}&t=${Number(s.snippet_start_ms)}`
 		      : `/?episode=${encodeURIComponent(s.episode_id)}`;
 		    const quote = s.snippet ? `<div style="color:#666;margin-top:2px">&ldquo;${escapeHtml(s.snippet)}&rdquo;</div>` : '';
 		    return `<li><a href="${href}" target="_blank">${t}</a> <span class="ep-date">${escapeHtml(s.date)}</span>${chip}${quote}</li>`;
 		  }).join('');
 		  html += `<ul>${items}</ul></div>`;
 		  return html;
-		}
-
-		const pdSheet = document.getElementById('pd-sheet');
-		const pdBackdrop = document.getElementById('pd-backdrop');
-		const pdSheetBody = document.getElementById('pd-sheet-body');
-		const isMobile = () => window.matchMedia('(max-width: 640px)').matches;
-
-		let lastDetailName = null;
-		let detailRequestId = 0;
-		// Reset callback for the marker whose detail view is currently open
-		// (clears its per-marker `detailOpen` hover guard). Replaced/called on
-		// each open and on close so hover auto-close returns to normal.
-		let resetActiveDetailFlag = null;
-		function clearActiveDetailFlag() {
-			if (resetActiveDetailFlag) {
-				const fn = resetActiveDetailFlag;
-				resetActiveDetailFlag = null;
-				fn();
-			}
 		}
 
 		function setPlaceUrl(name) {
@@ -459,17 +606,81 @@
 			}
 		}
 
-		function closeSheet() {
-		  pdSheet.classList.remove('open');
-		  pdBackdrop.classList.remove('open');
-		  clearPlaceUrlIf(lastDetailName);
-		  clearActiveDetailFlag();
+		// Search results, pins and ?place= links all open a place this way: its card (the sheet on phones, the
+		// docked card on desktop), its URL, and on the globe its marker and a flight to it.
+		function openPlace(p) {
+			if (openName === null) returnFocus = document.activeElement;   // not when one card replaces another
+			openName = p.name;
+			setPlaceUrl(p.name);
+			sendPins();   // its pin dark and on top
+			flyTarget = p;
+			sheetSettled = false;
+			showDetail(p);
+			tryFly();
 		}
-		document.querySelector('#pd-sheet .pd-close').addEventListener('click', closeSheet);
-		pdBackdrop.addEventListener('click', closeSheet);
-		document.addEventListener('keydown', (e) => {
-		  if (e.key === 'Escape' && pdSheet.classList.contains('open')) closeSheet();
-		});
+
+		async function showDetail(p) {
+			// A new open supersedes any in-flight one: a slow earlier fetch can't overwrite this place's card.
+			const reqId = ++detailRequestId;
+			const mobile = isMobile();
+			const body = mobile ? pdSheetBody : pdCardBody;
+			body.innerHTML = `<div class="place-detail"><h3>${escapeHtml(p.name)}</h3>` +
+				`<div class="pd-loading">Loading insights…</div></div>`;
+			(mobile ? pdSheet : pdCard).setAttribute('aria-label', p.name);
+			if (mobile) {
+				pdSheet.classList.add('open');
+				pdBackdrop.classList.add('open');
+				document.body.classList.add('sheet-open');
+				pdSheet.scrollTop = 0;
+				pdSheet.focus({ preventScroll: true });   // it's modal: a screen reader goes into it
+			} else {
+				pdCard.hidden = false;
+				pdCard.scrollTop = 0;
+			}
+
+			let html;
+			try {
+				const res = await fetch(`/api/place-detail?name=${encodeURIComponent(p.name)}`);
+				if (!res.ok) throw new Error(`HTTP ${res.status}`);
+				html = renderPlaceDetail(await res.json());
+			} catch {
+				html = `<div class="place-detail"><h3>${escapeHtml(p.name)}</h3>` +
+					`<div class="pd-note">Couldn't load insights.</div></div>`;
+			}
+			if (reqId !== detailRequestId) return;   // closed, or another place opened meanwhile
+			body.innerHTML = html;
+			if (mobile) {
+				sheetSettled = true;
+				tryFly();
+			}
+		}
+
+		function closeDetail() {
+			if (openName === null) return;
+			clearPlaceUrlIf(openName);
+			openName = null;
+			flyTarget = null;
+			detailRequestId++;
+			// Focus inside the closing card (its × or Copy link) goes back to where it was when the card opened.
+			const active = document.activeElement;
+			const focusWasInCard = pdSheet.contains(active) || pdCard.contains(active) || active === document.body;
+			pdSheet.classList.remove('open');
+			pdBackdrop.classList.remove('open');
+			document.body.classList.remove('sheet-open');
+			pdCard.hidden = true;
+			if (globe) {
+				globe.setAlertPin(null);
+				globe.setActive(true);
+				sendPins();
+			}
+			if (focusWasInCard && returnFocus && returnFocus !== document.body && returnFocus.isConnected) {
+				returnFocus.focus({ preventScroll: true });
+			}
+			returnFocus = null;
+		}
+		document.querySelectorAll('.pd-close').forEach(b => b.addEventListener('click', closeDetail));
+		pdBackdrop.addEventListener('click', closeDetail);
+
 		document.addEventListener('click', async (e) => {
 			const btn = e.target.closest('.pd-copy-link');
 			if (!btn) return;
@@ -495,250 +706,154 @@
 			}
 		});
 
-		async function openPlaceDetail(place, circle, resetFlag) {
-		  const mobile = isMobile();
-		  // New open supersedes any in-flight one: bump the generation so a slow
-		  // earlier fetch can't overwrite this place's content/URL when it lands.
-		  const reqId = ++detailRequestId;
-		  // Reset the previously-open marker's hover guard before taking over.
-		  clearActiveDetailFlag();
-		  resetActiveDetailFlag = typeof resetFlag === 'function' ? resetFlag : null;
-		  lastDetailName = place.name;
-		  setPlaceUrl(place.name);
-		  const centre = mobile && centreOnOpen?.name === place.name ? centreOnOpen.latlng : null;
-		  centreOnOpen = null;
-		  const loadingHtml = `<div class="place-detail"><h3>${escapeHtml(place.name)}</h3>` +
-		    `<div class="pd-loading">Loading insights…</div></div>`;
+		// Esc closes the card and / goes to the search box, in the globe too (onGlobeReady adds this there).
+		function onKeys(e) {
+			if (e.key === 'Escape' && openName !== null) { closeDetail(); return; }
+			if (e.key !== '/') return;
+			const t = e.target;
+			if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+			e.preventDefault();
+			input.focus();
+		}
+		document.addEventListener('keydown', onKeys);
 
-		  if (mobile) {
-		    pdSheetBody.innerHTML = loadingHtml;
-		    pdSheet.classList.add('open');
-		    pdBackdrop.classList.add('open');
-		  } else {
-		    circle.bindPopup(loadingHtml, { maxWidth: 320, minWidth: 280 }).openPopup();
-		    circle.once('popupclose', () => {
-		      clearPlaceUrlIf(place.name);
-		      if (resetActiveDetailFlag === resetFlag) clearActiveDetailFlag();
-		    });
-		  }
+		// ---------- Search ----------
 
-		  let html;
-		  try {
-		    const res = await fetch(`/api/place-detail?name=${encodeURIComponent(place.name)}`);
-		    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-		    html = renderPlaceDetail(await res.json());
-		  } catch {
-		    html = `<div class="place-detail"><h3>${escapeHtml(place.name)}</h3>` +
-		      `<div class="pd-note">Couldn't load insights.</div></div>`;
-		  }
-
-		  // Bail if a newer open happened while we were awaiting — the sheet/popup,
-		  // lastDetailName and URL now belong to a different place.
-		  if (reqId !== detailRequestId) return;
-
-		  if (mobile) {
-		    pdSheetBody.innerHTML = html;
-		    if (centre) centreAboveSheet(centre);
-		  } else {
-		    circle.setPopupContent(html);
-		  }
+		// Fuse's fuzzy match; if it didn't load, a plain "contains".
+		function findPlaces(q) {
+			if (fuseIndex) return fuseIndex.search(q, { limit: 8 }).map(h => h.item);
+			const s = q.toLowerCase();
+			return places.filter(p => p.name.toLowerCase().includes(s)).slice(0, 8);
 		}
 
-		// "Reduce motion": zooms jump instead of animating, and search picks don't fly.
-		const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-		const map = L.map('map', { zoomControl: false, zoomAnimation: !reducedMotion.matches, fadeAnimation: !reducedMotion.matches, markerZoomAnimation: !reducedMotion.matches })
-			.setView([37.7749, -122.4194], 13);
-		L.control.zoom({ position: 'topright' }).addTo(map);
-
-		L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
-			attribution: 'Tiles &copy; <a href="https://www.esri.com/">Esri</a> &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
-			maxNativeZoom: 16,
-			maxZoom: 20,
-		}).addTo(map);
-
-		let fuseIndex = null;
-		const markersByName = new Map();
-
-		function episodeDate(episodeId) {
-			const m = episodeId.match(/(\d{4}-\d{2}-\d{2})/);
-			return m ? m[1] : '';
+		// The search box is a combobox: the highlighted row is its aria-activedescendant, and how many matched is
+		// said in a polite status line.
+		function showResults(on) {
+			list.classList.toggle('hidden', !on);
+			input.setAttribute('aria-expanded', String(on && list.querySelector('[role="option"]') !== null));
+		}
+		function markActive(rows, i) {
+			rows.forEach((r, j) => { r.classList.toggle('active', j === i); r.setAttribute('aria-selected', String(j === i)); });
+			if (rows[i]) input.setAttribute('aria-activedescendant', rows[i].id);
+			else input.removeAttribute('aria-activedescendant');
 		}
 
-		function circleRadius(count, maxCount) {
-			// Scale between 6px and 28px
-			const minR = 6, maxR = 28;
-			return minR + (maxR - minR) * Math.sqrt(count / maxCount);
+		function renderSearchResults(found) {
+			if (found.length === 0) {
+				list.innerHTML = '<li class="empty" aria-hidden="true">No matching places.</li>';
+				markActive([], -1);
+				showResults(true);
+				searchStatus.textContent = 'No matching places.';
+				return;
+			}
+			list.innerHTML = found.map((p, i) => {
+				const plural = p.episode_count === 1 ? 'episode' : 'episodes';
+				return `<li role="option" id="place-opt-${i}" data-name="${escapeHtml(p.name)}">
+					${escapeHtml(p.name)}
+					<span class="ep-count">${p.episode_count} ${plural}</span>
+				</li>`;
+			}).join('');
+			markActive([...list.querySelectorAll('li[data-name]')], 0);
+			showResults(true);
+			searchStatus.textContent = `${found.length} ${found.length === 1 ? 'place' : 'places'} found`;
 		}
 
-		// The desktop hover popup: the place's episodes, newest first.
-		function summaryPopupHtml(place) {
-			const episodeItems = place.episodes
-				.sort((a, b) => b.id.localeCompare(a.id))
-				.map(ep => {
-					const date = episodeDate(ep.id);
-					const title = escapeHtml(ep.title || date);
-					return `<li><a href="/?episode=${encodeURIComponent(ep.id)}" target="_blank">${title}</a><span class="ep-date">${escapeHtml(date)}</span></li>`;
-				}).join('');
-			const plural = place.episode_count === 1 ? 'episode' : 'episodes';
-			return `
-				<div class="place-popup">
-					<h3>${escapeHtml(place.name)}</h3>
-					<div class="count">Mentioned in ${place.episode_count} ${plural}</div>
-					<ul>${episodeItems}</ul>
-				</div>
-			`;
+		function hideResults() { showResults(false); }
+		function clearSearch() {
+			input.value = '';
+			list.innerHTML = '';
+			markActive([], -1);
+			showResults(false);
+			searchStatus.textContent = '';
 		}
+
+		function selectResult(name) {
+			const p = byName.get(name);
+			if (!p) return;
+			clearSearch();
+			if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) input.blur();   // drop the phone's keyboard
+			openPlace(p);
+		}
+
+		function moveActive(dir) {
+			const rows = [...list.querySelectorAll('li[data-name]')];
+			if (rows.length === 0) return;
+			const currentIdx = rows.findIndex(r => r.classList.contains('active'));
+			const nextIdx = ((currentIdx === -1 ? 0 : currentIdx + dir) + rows.length) % rows.length;
+			markActive(rows, nextIdx);
+			rows[nextIdx].scrollIntoView({ block: 'nearest' });
+		}
+
+		const runSearch = debounce(() => {
+			const q = input.value.trim();
+			if (!q) { clearSearch(); return; }
+			renderSearchResults(findPlaces(q));
+		}, 80);
+
+		input.addEventListener('input', runSearch);
+		input.addEventListener('focus', () => {
+			if (input.value.trim()) showResults(true);
+		});
+		document.addEventListener('click', (e) => {
+			if (!searchBox.contains(e.target)) hideResults();
+		});
+		list.addEventListener('click', (e) => {
+			const row = e.target.closest('li[data-name]');
+			if (row) selectResult(row.dataset.name);
+		});
+		input.addEventListener('keydown', (e) => {
+			if (e.key === 'ArrowDown') {
+				e.preventDefault();
+				if (list.classList.contains('hidden') && input.value.trim()) showResults(true);
+				moveActive(1);
+			} else if (e.key === 'ArrowUp') {
+				e.preventDefault();
+				moveActive(-1);
+			} else if (e.key === 'Enter') {
+				e.preventDefault();
+				const active = list.querySelector('li.active[data-name]');
+				if (active) selectResult(active.dataset.name);
+			} else if (e.key === 'Escape') {
+				// The first Esc clears the search; only one with nothing to clear reaches onKeys and closes the card.
+				if (input.value || !list.classList.contains('hidden')) e.stopPropagation();
+				clearSearch();
+				input.blur();
+			}
+		});
+
+		// ---------- Places ----------
 
 		async function loadPlaces() {
 			const res = await fetch('/api/map-places');
-			// A 429 or 500 still has a JSON body, just no places: stop while the loading box can say so.
+			// A 429 or 500 still has a JSON body, just no places: stop while the loading line can say so.
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 			const data = await res.json();
-			const places = data.places;
+			places = data.places;
+			byName = new Map(places.map(p => [p.name, p]));
+			maxCount = Math.max(1, ...places.map(p => p.episode_count));
+			if (typeof Fuse !== 'undefined') {
+				fuseIndex = new Fuse(places, { keys: ['name'], threshold: 0.4, ignoreLocation: true, minMatchCharLength: 2 });
+			}
 
 			document.getElementById('loading').remove();
 			document.getElementById('place-count').textContent =
-				`${places.length} places · ${data.total_mentions} episode mentions`;
-
-			if (places.length === 0) return;
-
-			const maxCount = Math.max(...places.map(p => p.episode_count));
-			const hasHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-
-			for (const place of places) {
-				const radius = circleRadius(place.episode_count, maxCount);
-				const circle = L.circleMarker([place.lat, place.lng], {
-					radius,
-					fillColor: '#e85d04',
-					fillOpacity: 0.45,
-					color: '#c44d02',
-					weight: 1.5,
-				}).addTo(map);
-
-				circle.placeName = place.name;
-				markersByName.set(place.name, circle);
-
-				// Desktop: hover shows the summary popup, click opens the detail.
-				// Touch/no-hover: bind NO popup so a tap opens only the bottom sheet
-				// (otherwise Leaflet's default click-to-toggle popup would surface
-				// behind the sheet backdrop). The deep-link path fires 'click', which
-				// goes straight to the sheet, so the summary popup isn't needed there.
-				let detailOpen = false;
-				if (hasHover) {
-					// A function, so Leaflet builds the list when the popup opens rather
-					// than for every place on load.
-					circle.bindPopup(() => summaryPopupHtml(place), { maxWidth: 280 });
-					let closeTimer = null;
-					circle.on('mouseover', () => {
-						clearTimeout(closeTimer);
-						// An open detail view stays until it's closed. Otherwise a marker that
-						// flies under the pointer after a search pick would replace it.
-						if (resetActiveDetailFlag) return;
-						circle.openPopup();
-					});
-					circle.on('mouseout', () => {
-						closeTimer = setTimeout(() => { if (!detailOpen) circle.closePopup(); }, 300);
-					});
-					circle.on('popupopen', () => {
-						const el = circle.getPopup().getElement();
-						if (el) {
-							el.addEventListener('mouseenter', () => clearTimeout(closeTimer));
-							el.addEventListener('mouseleave', () => {
-								closeTimer = setTimeout(() => { if (!detailOpen) circle.closePopup(); }, 300);
-							});
-						}
-					});
-				}
-				circle.on('click', () => {
-					detailOpen = true;
-					openPlaceDetail(place, circle, () => { detailOpen = false; });
-				});
-			}
-			fuseIndex = new Fuse(places, {
-				keys: ['name'],
-				threshold: 0.4,
-				ignoreLocation: true,
-				minMatchCharLength: 2,
-			});
-
-			const searchControl = new SearchControl();
-			searchControl.addTo(map);
-			const container = searchControl.getContainer();
-			const input = container.querySelector('input');
-			const list = container.querySelector('.map-search-results');
-
-			const runSearch = debounce(() => {
-				const q = input.value.trim();
-				if (!q) {
-					list.classList.add('hidden');
-					list.innerHTML = '';
-					return;
-				}
-				const hits = fuseIndex.search(q, { limit: 8 });
-				renderSearchResults(list, hits);
-			}, 80);
-
-			input.addEventListener('input', runSearch);
-			input.addEventListener('focus', () => {
-				if (input.value.trim()) list.classList.remove('hidden');
-			});
-			document.addEventListener('click', (e) => {
-				if (!container.contains(e.target)) list.classList.add('hidden');
-			});
-			list.addEventListener('click', (e) => {
-				const row = e.target.closest('li[data-name]');
-				if (!row) return;
-				// selectResult empties the list, so Leaflet can no longer tell this click came
-				// from the search box: it would take it for a map click and close the popup.
-				L.DomEvent.stopPropagation(e);
-				selectResult(row.dataset.name, input, list);
-			});
-
-			input.addEventListener('keydown', (e) => {
-				if (e.key === 'ArrowDown') {
-					e.preventDefault();
-					if (list.classList.contains('hidden') && input.value.trim()) {
-						list.classList.remove('hidden');
-					}
-					moveActive(list, 1);
-				} else if (e.key === 'ArrowUp') {
-					e.preventDefault();
-					moveActive(list, -1);
-				} else if (e.key === 'Enter') {
-					e.preventDefault();
-					const active = list.querySelector('li.active[data-name]');
-					if (active) selectResult(active.dataset.name, input, list);
-				} else if (e.key === 'Escape') {
-					input.value = '';
-					list.classList.add('hidden');
-					list.innerHTML = '';
-					input.blur();
-				}
-			});
-
-			document.addEventListener('keydown', (e) => {
-				if (e.key !== '/') return;
-				const target = e.target;
-				const isTyping = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
-				if (isTyping) return;
-				e.preventDefault();
-				input.focus();
-			});
+				`${places.length.toLocaleString('en-US')} places · ${data.total_mentions.toLocaleString('en-US')} episode mentions`;
+			input.disabled = false;
+			sendPins();
 		}
 
 		function applyDeepLink() {
 			const name = new URLSearchParams(location.search).get('place');
 			if (!name) return;
-			const circle = markersByName.get(name);
-			if (!circle) { console.warn('Unknown place in URL:', name); return; }
-			openPlace(circle);
+			const p = byName.get(name);
+			if (!p) { console.warn('Unknown place in URL:', name); return; }
+			openPlace(p);
 		}
 
 		loadPlaces().then(applyDeepLink).catch(err => {
-			// The loading box is still up only if no places were drawn.
 			const loading = document.getElementById('loading');
 			if (loading) {
-				loading.textContent = `Couldn't load places — try again.`;
+				loading.textContent = "Couldn't load places. Reload the page to try again.";
 				document.getElementById('place-count').textContent = 'places unavailable';
 			}
 			console.error(err);

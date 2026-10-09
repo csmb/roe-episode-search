@@ -7,15 +7,18 @@ Searchable archive of the Roll Over Easy podcast. Live at rollovereasy.org.
 ```
 roe-episode-search/
 ├── roe-search/                # Cloudflare Worker — search frontend + API
-│   └── src/
-│       ├── index.js           # All routes (search, audio proxy, admin, the photo and vendor files)
-│       ├── frontend.html      # Homepage (On This Day, shared-clip card, audio player)
-│       ├── episodes.html      # Browse all episodes
-│       ├── guests.html        # Guest directory (not linked from the menu)
-│       ├── admin.html         # Admin panel (password-protected: guest mgmt, search)
-│       ├── map.html           # Places mentioned map
-│       ├── http.js            # Request helpers: rate-limit keys (IPv6 by /64), path IDs, byte ranges, If-Range
-│       └── vendor/            # Leaflet 1.9.4 and Fuse 7.0.0, served by the Worker (versioned names, cached for good)
+│   ├── src/
+│   │   ├── index.js           # All routes (search, audio proxy, admin, the photo and vendor files)
+│   │   ├── frontend.html      # Homepage (On This Day, shared-clip card, audio player)
+│   │   ├── episodes.html      # Browse all episodes
+│   │   ├── guests.html        # Guest directory (not linked from the menu)
+│   │   ├── admin.html         # Admin panel (password-protected: guest mgmt, search)
+│   │   ├── map.html           # Places map: every place a pin on the Tiny SF globe (in a frame), search, place cards
+│   │   ├── http.js            # Request helpers: rate-limit keys (IPv6 by /64), path IDs, byte ranges, If-Range
+│   │   └── vendor/            # Leaflet 1.9.4 and Fuse 7.0.0, served by the Worker (versioned names, cached for good)
+│   └── public/                # Static files, answered without running the Worker (Workers static assets)
+│       ├── _headers           # Their headers: the globe's files kept for good, framed by this site only
+│       └── globe/             # Tiny SF's globe page + three.js, copied in by scripts/sync-globe.sh (versioned names)
 ├── roe-pipeline/              # Cloudflare Worker — serverless episode processing
 │   └── src/
 │       ├── index.js           # Queue consumer (+ its dead-letter queue) + /process and /status (bearer token)
@@ -55,6 +58,7 @@ roe-episode-search/
 │   ├── cleanup-places.js      # Remove false positive places from D1
 │   ├── prune-place-links.js   # Remove map links whose show never names the place (plan, then --apply --yes)
 │   ├── redo-places.js         # Redo one episode's places with roe-pipeline's code
+│   ├── sync-globe.sh          # Copy Tiny SF's globe (~/code/tiny-sf) into roe-search/public/globe/ for the map page
 │   ├── delete-episode.js      # Back up, then remove an episode from D1 and Vectorize (--yes)
 │   ├── episode-backup.js      # Back up an episode (with restore SQL) before a delete or merge
 │   ├── repair-archive.js      # Redo damaged transcripts from a worklist: stage, check, then publish one at a time
@@ -105,6 +109,16 @@ npm run smoke    # checks every route the pages use on rollovereasy.org; run aft
 ```
 cd roe-search && npm test    # src/http.js: rate-limit keys, path IDs, byte ranges, If-Range
 ```
+
+### Update the map's globe
+The map page shows Tiny SF's globe (`~/code/tiny-sf`, its own repo; it is also the iOS app's map) in a same-origin
+frame, driven through `tinySF.*` the way the app drives it (Tiny SF's CLAUDE.md, "Framed by a web page"). After a
+change there is committed:
+```
+scripts/sync-globe.sh    # page → roe-search/public/globe/tiny-sf-<commit>.html, three.js beside it; points map.html at it
+```
+It refuses uncommitted Tiny SF changes and any copy still loading from a CDN or Google Fonts, and removes the older
+copy. Then check `/map` locally (`npm run dev`, at 390 px and desktop), commit both, deploy, `npm run smoke`.
 
 ### After Thursday's show
 roe-pipeline can't convert audio, so a new show plays from its raw MP3 (bigger, never cached, a
@@ -331,7 +345,7 @@ are edited in the admin page.
 | File | What's In It |
 |------|-------------|
 | `schema.sql` | D1 schema — episodes, transcript_segments, transcript_fts (FTS5), episode_guests, places, place_mentions, place_narratives, ingest_log |
-| `roe-search/wrangler.jsonc` | Worker config — D1, R2, Vectorize, AI bindings, and the per-IP rate limits (`ratelimits`) |
+| `roe-search/wrangler.jsonc` | Worker config — D1, R2, Vectorize, AI bindings, the per-IP rate limits (`ratelimits`), and the static files (`assets`: `public/`, the map's globe) |
 | `roe-pipeline/wrangler.jsonc` | Worker config — D1, R2, Vectorize, Durable Object, queue bindings |
 | `.env` | Secrets: CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, OPENAI_API_KEY, PIPELINE_TOKEN (for roe-pipeline's /process and /status). roe-pipeline's optional NOTIFY_URL is a Worker secret only |
 | `r2-cors.json` | R2 CORS rules (GET/HEAD from all origins) |
