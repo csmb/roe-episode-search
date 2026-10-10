@@ -207,8 +207,8 @@
 			top: 10px;
 			right: 10px;
 			z-index: 5;
-			width: 40px;
-			height: 40px;
+			width: 44px;   /* the smallest comfortable touch target */
+			height: 44px;
 			border-radius: 50%;
 			border: none;
 			background: #fff;
@@ -285,8 +285,8 @@
 		/* Desktop: the place card docked at the top right, under the north-up button, with the globe live
 		   beside it. */
 		#pd-card {
-		  position: absolute; top: 60px; right: 10px; z-index: 6;
-		  width: min(340px, 44%); max-height: calc(100% - 70px); overflow-y: auto;
+		  position: absolute; top: 64px; right: 10px; z-index: 6;   /* 10px under the button */
+		  width: min(340px, 44%); max-height: calc(100% - 74px); overflow-y: auto;
 		  background: #fff; border-radius: 8px; box-shadow: 0 2px 14px rgba(0,0,0,0.2);
 		  padding: 14px 16px;
 		}
