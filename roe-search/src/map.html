@@ -366,6 +366,9 @@
 		// { tinySF: { type: 'ready' | 'tap' | 'mapTap' | 'error' } }. ~/code/tiny-sf's CLAUDE.md, "Framed by a web page".
 		const GLOBE_READY_WAIT = 30000;   // ms before a globe that hasn't said 'ready' counts as failed
 		const GLOBE_SLOW = 8000;          // ms before the cover says it's still coming
+		// The view the globe opens on, and the north-up button's: the whole city, centred where the Panhandle meets
+		// Golden Gate Park at Stanyan (Tiny SF's APP_VIEWS).
+		const START_VIEW = 'panhandle';
 		const CLOSE_DIST = 15;            // how close a picked place is shown (camera to planet centre; the closest is 13.2)
 		const PIN_COLOR = '#e85d04';
 		// The open place's pin: dark, so it stands out from the orange by brightness, not only hue, and the
@@ -444,7 +447,7 @@
 			clearTimeout(readyTimer);
 			clearTimeout(slowTimer);
 			globe = g;
-			g.setView('city', false);
+			g.setView(START_VIEW, false);
 			sendPins();
 			const w = frame.contentWindow;   // same origin: keys and taps in the globe reach this page's handlers
 			w.addEventListener('keydown', onKeys);
@@ -526,7 +529,7 @@
 		}
 
 		northBtn.addEventListener('click', () => {
-			if (globe) globe.setView('city', true);
+			if (globe) globe.setView(START_VIEW, true);
 		});
 
 		// ---------- The place card ----------
