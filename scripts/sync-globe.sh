@@ -2,7 +2,8 @@
 # Copy Tiny SF's globe (~/code/tiny-sf, its own repo) into the site for the map page: its index.html becomes
 # roe-search/public/globe/tiny-sf-<commit>.html, and three.js (the version its importmap names, vendored in Tiny SF)
 # goes to roe-search/public/globe/three-<version>/. Both names carry their version, so the site serves them cached for
-# good (roe-search/public/_headers). map.html's frame is pointed at the new copy and older copies are removed.
+# good (roe-search/public/_headers). map.html's frame and mini-globe.js (the episode cards' mini-maps) are pointed at
+# the new copy and older copies are removed.
 #
 # The copy differs from index.html in two ways, as Tiny SF's own tools/sync-to-app.sh does for the iOS app:
 # - three.js comes from /globe/three-<version>/ instead of jsdelivr (the site serves its libraries itself);
@@ -11,13 +12,14 @@
 # Refused: an index.html with uncommitted changes (the site would serve code no commit holds), a page that imports a
 # three.js module this script doesn't copy, or a copy that still loads anything from a CDN or Google Fonts.
 #
-#   scripts/sync-globe.sh               # then check the map page (npm run dev in roe-search), commit, deploy
+#   scripts/sync-globe.sh               # then npm test in roe-search, check /map, / and /episodes (npm run dev), commit, deploy
 #   TINYSF=/path/to/tiny-sf scripts/sync-globe.sh
 set -e
 cd "$(dirname "$0")/.."
 TINYSF="${TINYSF:-$HOME/code/tiny-sf}"
 OUT=roe-search/public/globe
 MAP=roe-search/src/map.html
+MINI=roe-search/src/mini-globe.js
 [ -f "$TINYSF/index.html" ] || { echo "no Tiny SF at $TINYSF (set TINYSF=…)" >&2; exit 1; }
 
 ver=$(sed -n -E 's|.*"three": "https://cdn\.jsdelivr\.net/npm/three@([0-9.]+)/build/three\.module\.js".*|\1|p' "$TINYSF/index.html")
@@ -30,6 +32,7 @@ fi
 rev=$(git -C "$TINYSF" rev-parse --short=7 HEAD)
 page="tiny-sf-$rev.html"
 [ "$(grep -c -E '/globe/tiny-sf-[0-9a-f]+\.html\?embed' "$MAP")" = 1 ] || { echo "$MAP has no single /globe/tiny-sf-….html?embed to point at the copy" >&2; exit 1; }
+[ "$(grep -c -E '/globe/tiny-sf-[0-9a-f]+\.html\?embed' "$MINI")" = 1 ] || { echo "$MINI has no single /globe/tiny-sf-….html?embed to point at the copy" >&2; exit 1; }
 
 T="$OUT/three-$ver"
 mkdir -p "$T/addons/controls" "$T/addons/effects" "$T/addons/utils"
@@ -58,10 +61,12 @@ if [ -n "$left" ]; then
 fi
 mv "$tmp/$page" "$OUT/$page"
 
-# map.html is pointed at the new copy before the old one goes, so it never frames a missing file.
-sed -E "s|/globe/tiny-sf-[0-9a-f]+\.html\?embed|/globe/$page?embed|" "$MAP" > "$tmp/map.html"
-grep -q "/globe/$page?embed" "$tmp/map.html" || { echo "couldn't point $MAP at /globe/$page" >&2; exit 1; }
-cat "$tmp/map.html" > "$MAP"
+# map.html and mini-globe.js are pointed at the new copy before the old one goes, so neither loads a missing file.
+for f in "$MAP" "$MINI"; do
+  sed -E "s|/globe/tiny-sf-[0-9a-f]+\.html\?embed|/globe/$page?embed|" "$f" > "$tmp/$(basename "$f")"
+  grep -q "/globe/$page?embed" "$tmp/$(basename "$f")" || { echo "couldn't point $f at /globe/$page" >&2; exit 1; }
+  cat "$tmp/$(basename "$f")" > "$f"
+done
 for f in "$OUT"/tiny-sf-*.html; do [ "$f" = "$OUT/$page" ] || rm -f "$f"; done
 for d in "$OUT"/three-*; do [ "$d" = "$T" ] || rm -rf "$d"; done
-echo "copied Tiny SF $rev ($(wc -c < "$OUT/$page" | tr -d ' ') bytes) and three@$ver to $OUT; $MAP now frames /globe/$page"
+echo "copied Tiny SF $rev ($(wc -c < "$OUT/$page" | tr -d ' ') bytes) and three@$ver to $OUT; $MAP and $MINI now load /globe/$page (run npm test in roe-search: test/globe-copy.test.js checks what the mini-maps borrow)"

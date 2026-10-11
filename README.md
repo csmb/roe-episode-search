@@ -118,7 +118,7 @@ These are populated by steps 6 and 7 of the episode pipeline. `extract-places` a
 
 A single static HTML file with everything inline. Loaded straight from the worker; no framework, no bundler. Its two libraries are served by the Worker too (`roe-search/src/vendor/`, the same bytes as on unpkg, checked by their integrity hashes, cached for good under versioned names) and load deferred, so the page draws before they arrive and a CDN outage can't stop it; the page's own script is a module, which runs after them:
 
-- **Leaflet 1.9.4** — map, markers, popups (also the mini-maps on `/` and `/episodes`, which are pictures: no dragging, zooming or keyboard focus, so a swipe on a phone scrolls the page)
+- **Leaflet 1.9.4** — map, markers, popups (also the fallback for the mini-maps on `/` and `/episodes`, which are pictures of the globe taken by one hidden copy of it: `src/mini-globe.js`, served at `/mini-globe.js`; Leaflet loads only when a card needs the flat map)
 - **Fuse.js 7.0.0** — fuzzy place-name search
 - **Esri Light Gray Canvas raster tiles** — base layer (keyless; native tiles to z16, Leaflet upscales past that). Replaced CARTO Voyager after CARTO began watermarking anonymous tiles with "API KEY REQUIRED".
 

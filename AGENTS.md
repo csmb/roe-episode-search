@@ -14,6 +14,7 @@ roe-episode-search/
 │   │   ├── guests.html        # Guest directory (not linked from the menu)
 │   │   ├── admin.html         # Admin panel (password-protected: guest mgmt, search)
 │   │   ├── map.html           # Places map: every place a pin on the Tiny SF globe (in a frame), search, place cards
+│   │   ├── mini-globe.js      # The episode cards' mini-maps: globe pictures from one hidden globe; flat map fallback
 │   │   ├── http.js            # Request helpers: rate-limit keys (IPv6 by /64), path IDs, byte ranges, If-Range
 │   │   └── vendor/            # Leaflet 1.9.4 and Fuse 7.0.0, served by the Worker (versioned names, cached for good)
 │   └── public/                # Static files, answered without running the Worker (Workers static assets)
@@ -107,7 +108,7 @@ npm run smoke    # checks every route the pages use on rollovereasy.org; run aft
 
 ### Run the site's tests
 ```
-cd roe-search && npm test    # src/http.js: rate-limit keys, path IDs, byte ranges, If-Range
+cd roe-search && npm test    # src/http.js (rate-limit keys, path IDs, byte ranges, If-Range); mini-globe.js's helpers; the globe copy still has what the mini-maps borrow
 ```
 
 ### Update the map's globe
@@ -115,10 +116,12 @@ The map page shows Tiny SF's globe (`~/code/tiny-sf`, its own repo; it is also t
 frame, driven through `tinySF.*` the way the app drives it (Tiny SF's CLAUDE.md, "Framed by a web page"). After a
 change there is committed:
 ```
-scripts/sync-globe.sh    # page → roe-search/public/globe/tiny-sf-<commit>.html, three.js beside it; points map.html at it
+scripts/sync-globe.sh    # page → roe-search/public/globe/tiny-sf-<commit>.html, three.js beside it; points map.html and mini-globe.js at it
 ```
 It refuses uncommitted Tiny SF changes and any copy still loading from a CDN or Google Fonts, and removes the older
-copy. Then check `/map` locally (`npm run dev`, at 390 px and desktop), commit both, deploy, `npm run smoke`.
+copy. Then `npm test` in `roe-search` (`test/globe-copy.test.js` fails if the new copy changed what the mini-maps copy or
+borrow; fix `mini-globe.js`, never the copy), check `/map`, `/` and `/episodes` locally (`npm run dev`, at 390 px and
+desktop), commit both, deploy, `npm run smoke`.
 
 ### After Thursday's show
 roe-pipeline can't convert audio, so a new show plays from its raw MP3 (bigger, never cached, a
