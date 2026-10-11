@@ -38,7 +38,7 @@ roe-episode-search/
 │       ├── embeddings.js      # Workers AI embeddings (45s window, 35s step)
 │       ├── guest-start.js     # "Skip to interview" time
 │       ├── places.js          # GPT-4o-mini places + Nominatim geocoding
-│       ├── sentiment.js       # Place sentiment, quotes and narratives
+│       ├── place-mentions.js  # Where a transcript names a place; each place's quote for the map
 │       ├── hosts.js           # The hosts' names (never guests); the site imports it too
 │       ├── limits.js          # Time limits for outside calls; which failures are worth retrying
 │       ├── stored-lists.js    # Long lists in Durable Object storage, paged under the 128 KiB cap
@@ -86,8 +86,8 @@ The MP3 archive (661 files) is outside the repo, in iCloud Drive at
 | Component | Entry Point | Purpose | Infra |
 |-----------|-------------|---------|-------|
 | **roe-search** | `roe-search/src/index.js` | Search frontend + API. Serves HTML pages, FTS5/semantic search, audio streaming, admin endpoints | D1, R2, Vectorize, Workers AI |
-| **roe-pipeline** | `roe-pipeline/src/index.js` | How new episodes arrive. R2 upload → queue → one Durable Object per show date, which waits 10 minutes for more parts, joins a show that came in parts, then runs transcribe → summary → seed → embed → guest-start → places → sentiment, with retries and resume | D1, R2, Vectorize, Workers AI, OpenAI |
-| **scripts** | `scripts/process-episode.js` | Local processing (whisper.cpp or OpenAI + ffmpeg). It imports roe-pipeline's code for transcription (OpenAI), cleaning and loops, file names, summaries, embeddings and interview times, so both pipelines give the same results; no places or sentiment (redo-places.js does those) | D1, R2, Vectorize, OpenAI |
+| **roe-pipeline** | `roe-pipeline/src/index.js` | How new episodes arrive. R2 upload → queue → one Durable Object per show date, which waits 10 minutes for more parts, joins a show that came in parts, then runs transcribe → summary → seed → embed → guest-start → places → place quotes, with retries and resume | D1, R2, Vectorize, Workers AI, OpenAI |
+| **scripts** | `scripts/process-episode.js` | Local processing (whisper.cpp or OpenAI + ffmpeg). It imports roe-pipeline's code for transcription (OpenAI), cleaning and loops, file names, summaries, embeddings and interview times, so both pipelines give the same results; no places or place quotes (redo-places.js does those) | D1, R2, Vectorize, OpenAI |
 | **D1 database** | `schema.sql` | SQLite: episodes, transcript_segments, transcript_fts (FTS5), episode_guests, places, place_mentions, place_narratives, ingest_log | |
 | **R2 bucket** | `roe-audio` | Audio file storage. Public URL: `pub-e95bd2be3f9d4147b2955503d75e50c1.r2.dev` | |
 | **Vectorize** | `roe-transcripts` | 768-dim embeddings (cosine). Model: `@cf/baai/bge-base-en-v1.5` | |
@@ -322,7 +322,7 @@ network), and roe-pipeline's vitest covers `replaceEmbeddings`.
 ### Places on the map
 
 New episodes get their places from roe-pipeline's `extract-places` step, which only keeps
-names the transcript mentions (`mentionsPlace` in sentiment.js, which the quote picker uses too:
+names the transcript mentions (`mentionsPlace` in place-mentions.js, which the quote picker uses too:
 whole words and no accents; "Dolores" counts for Dolores Park and "the Mission" for the Mission
 District, but not "Golden Gate Bridge" for Golden Gate Park, "Mission Street" for the Mission
 District or "Supermarket" for Market Street; a one-word short name that is an everyday word,

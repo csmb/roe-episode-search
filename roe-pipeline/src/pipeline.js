@@ -46,7 +46,7 @@ import { generateEmbeddings } from './embeddings.js';
 import { composeSummary } from './summary.js';
 import { seedGuestStart } from './guest-start.js';
 import { extractAndSeedPlaces } from './places.js';
-import { scoreAndSeedSentiment } from './sentiment.js';
+import { seedPlaceQuotes } from './place-mentions.js';
 import { PermanentError, isPermanent } from './limits.js';
 import { pageEntries, readPages } from './stored-lists.js';
 import { checkCoverage } from './coverage.js';
@@ -431,9 +431,9 @@ export class EpisodePipeline {
         return NEXT_STEP[step];
       }
 
-      case 'score-places': {
+      case 'score-places': {   // named when it also scored sentiment; runs in progress store the name
         const segments = await this.loadSegments();
-        await scoreAndSeedSentiment(env.DB, episodeId, segments, env.OPENAI_API_KEY, { deadline, warn });
+        await seedPlaceQuotes(env.DB, episodeId, segments, env.OPENAI_API_KEY, { deadline, warn });
         return NEXT_STEP[step];
       }
 

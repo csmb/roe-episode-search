@@ -9,6 +9,7 @@ Don't run them again, and in particular:
 
 - **The map build.** The April 2026 map build put the fake pins and the common-word places on the map (audit items M1 and M2). That's `harvest-businesses.js`, `build-transcript-index.js`, `cross-reference.js`, `common-words-blocklist.json`, `seed-business-places.js`, `extract-places.js`, everything in `candidates/`, `cross-reference-candidates.js` and `seed-verified-places.js`. New episodes get their places from the `extract-places` step in `roe-pipeline/`.
 - **`backfill-guests.js`** replaces episodes' guest lists with a fresh GPT guess (every episode with `--force`, otherwise any episode with no guests yet). That would undo the guest lists that have been reviewed by hand (M6).
+- **`backfill-place-sentiment.js`** scored how the hosts talked about each place in each episode and wrote each place's "early on / lately" narrative. The map stopped showing them and the pipeline stopped making them on 2026-10-11; the functions it imports are gone. `scripts/redo-places.js` redoes an episode's places and quotes.
 - **`migrations/2026-05-17-place-sentiment.sql`** has already been applied to the live database, and its columns and table are part of `schema.sql`. Running it again fails, because the columns already exist.
 
 The rest are old episode-archive tools:

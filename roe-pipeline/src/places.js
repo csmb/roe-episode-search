@@ -4,7 +4,7 @@
  */
 
 import { apiError, PermanentError, TIMEOUT_MS } from './limits.js';
-import { mentionsPlace, normalizeForMatch } from './sentiment.js';
+import { mentionsPlace, normalizeForMatch } from './place-mentions.js';
 
 const SF_VIEWBOX = '-122.517,37.833,-122.355,37.708';
 const NOMINATIM_DELAY_MS = 1100;
@@ -57,7 +57,7 @@ export function cleanPlaceNames(names) {
  * Keep only names the transcript mentions. GPT copies the examples in the
  * prompt (Ocean Beach, Dolores Park, Coit Tower…) into its answer: on episodes
  * since April, 46 of 206 place links named a place their transcript never
- * mentions. A name counts when the sentiment step would find it (mentionsPlace:
+ * mentions. A name counts when the quote step would find it (mentionsPlace:
  * whole words, "Mission District" via "the Mission" but not via "Mission
  * Street", "Golden Gate Park" not via "Golden Gate Bridge", "Market Street" not
  * via "Supermarket"). An intersection counts only when its two streets are

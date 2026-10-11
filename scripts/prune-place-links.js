@@ -27,7 +27,7 @@ import path from 'node:path';
 
 import { escapeSQL, loadEnv, parseFlags, queryJSON, runSQLFile } from './lib.js';
 import { placesInTranscript } from '../roe-pipeline/src/places.js';
-import { mentionsPlace, placeMatchVariants } from '../roe-pipeline/src/sentiment.js';
+import { mentionsPlace, placeMatchVariants } from '../roe-pipeline/src/place-mentions.js';
 import { insertStatement, newBackupDir } from './episode-backup.js';
 import { inlineParams } from './remote-d1.js';
 import { dateOf, episodeLines } from './repaired-episodes.js';

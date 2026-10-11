@@ -66,7 +66,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { escapeSQL, loadEnv, parseFlags, queryJSON, runSQLFile } from './lib.js';
-import { placeMatchVariants } from '../roe-pipeline/src/sentiment.js';
+import { placeMatchVariants } from '../roe-pipeline/src/place-mentions.js';
 import { newBackupDir } from './episode-backup.js';
 import { dateOf, episodeLines, leaveOutBusy, mmss, pickForRun, repairStateForRun } from './repaired-episodes.js';
 
@@ -176,7 +176,7 @@ const squash = (words) => words.join('').replace(/theater/g, 'theatre');
 
 /**
  * When the lines name the place, with the words the pipeline found the quote's passages by
- * (roe-pipeline/src/sentiment.js), as whole words, the spaces between them optional ("Sight Glass"
+ * (roe-pipeline/src/place-mentions.js), as whole words, the spaces between them optional ("Sight Glass"
  * for Sightglass, but not "so many" for SoMa): the start of each line that does.
  */
 export function placeTimes(lines, name) {

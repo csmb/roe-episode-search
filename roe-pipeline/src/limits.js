@@ -11,7 +11,7 @@ export const TIMEOUT_MS = {
   whisperRetry: 90_000,    // a retry clip of at most 3 minutes
   summary: 90_000,
   places: 180_000,         // a reply of up to 4,000 tokens
-  sentiment: 60_000,
+  quote: 60_000,           // a place's quote (place-mentions.js)
   sunrise: 10_000,
   geocode: 15_000,
   ai: 60_000,              // Workers AI embeddings and Vectorize upserts

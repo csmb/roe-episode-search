@@ -275,7 +275,7 @@ export function fakeFetch({
   summaryReply = null,  // (call) => raw chat completion JSON, to script failures
   places = () => [],
   placesReply = null,
-  sentiment = () => ({ score: 0.5, label: 'positive', quote: 'we love it' }),
+  quote = () => ({ quote: 'we love it' }),
   geocode = () => [{ lat: '37.7596', lon: '-122.4269' }],
 } = {}) {
   const calls = [];
@@ -317,8 +317,8 @@ export function fakeFetch({
         if (placesReply) return placesReply(call);
         return reply(JSON.stringify(places(call)));
       }
-      call.kind = 'sentiment';
-      return reply(JSON.stringify(sentiment(call)));
+      call.kind = 'quote';
+      return reply(JSON.stringify(quote(call)));
     }
 
     if (call.url.includes('sunrise-sunset.org')) {

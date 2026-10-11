@@ -6,7 +6,7 @@ An archive of the Roll Over Easy podcast. Browse episodes, explore guests, and d
 
 ## How it works
 
-New episodes arrive by drag and drop: an MP3 uploaded to the `roe-audio` R2 bucket triggers the `roe-pipeline` Cloudflare Worker, whose Durable Object runs every step: transcription (OpenAI Whisper API), the title, summary and guests (GPT-4o-mini), one D1 write of the finished episode, vector embeddings, the "Skip to interview" time, SF places (GPT-4o-mini + Nominatim) and place sentiment. A second Worker (`roe-search`) serves the site and its API, with keyword search (FTS5) and semantic search (Vectorize) on the admin page; any search result plays the audio from that moment. The local scripts in `scripts/` did the historical backfill with whisper.cpp.
+New episodes arrive by drag and drop: an MP3 uploaded to the `roe-audio` R2 bucket triggers the `roe-pipeline` Cloudflare Worker, whose Durable Object runs every step: transcription (OpenAI Whisper API), the title, summary and guests (GPT-4o-mini), one D1 write of the finished episode, vector embeddings, the "Skip to interview" time, SF places (GPT-4o-mini + Nominatim) and a quote for each place. A second Worker (`roe-search`) serves the site and its API, with keyword search (FTS5) and semantic search (Vectorize) on the admin page; any search result plays the audio from that moment. The local scripts in `scripts/` did the historical backfill with whisper.cpp.
 
 ## Architecture
 
@@ -48,7 +48,7 @@ Upload "Roll Over Easy YYYY-MM-DD.mp3" to R2
               ├── 4. embeddings ──► Cloudflare Vectorize (45s chunks)
               ├── 5. guest-start ──► D1 ("Skip to interview" time)
               ├── 6. extract-places ──► GPT-4o-mini + Nominatim ──► D1 (places, place_mentions)
-              ├── 7. score-places ──► GPT-4o-mini ──► D1 (sentiment, quotes, narratives)
+              ├── 7. score-places ──► GPT-4o-mini ──► D1 (quotes)
               └── 8. finalize ──► clears the Durable Object's working storage
 ```
 
@@ -109,10 +109,10 @@ The dataset is small (about 1,600 places and 10,500 mentions in September 2026),
 Three tables in D1 back the map (`schema.sql`):
 
 - `places(id, name UNIQUE, lat, lng)` — one row per geocoded SF location. The `UNIQUE` constraint on `name` is what keeps "Tartine" from getting two rows.
-- `place_mentions(place_id, episode_id, sentiment, sentiment_label, snippet, snippet_start_ms, analyzed_at)` — composite primary key, so a place mentioned twice in one episode still counts as one mention. The other columns hold how the hosts talked about the place in that episode, with a quote and its start time.
-- `place_narratives(place_id, early_text, recent_text, arc_text, episode_count, year_min, year_max, generated_at)` — how the hosts' take on a place changed, written for places in 3+ episodes across 2+ years.
+- `place_mentions(place_id, episode_id, sentiment, sentiment_label, snippet, snippet_start_ms, analyzed_at)` — composite primary key, so a place mentioned twice in one episode still counts as one mention. `snippet` is the quote the map shows and `snippet_start_ms` the start of its passage. `sentiment` and `sentiment_label` (how the hosts talked about the place) were filled in until 2026-10-11 and are no longer made or shown.
+- `place_narratives(place_id, early_text, recent_text, arc_text, episode_count, year_min, year_max, generated_at)` — how the hosts' take on a place changed, written for places in 3+ episodes across 2+ years until 2026-10-11; no longer made or shown.
 
-These are populated by steps 6 and 7 of the episode pipeline. `extract-places` asks GPT-4o-mini for the SF place names in the whole transcript (after the intro), keeps only names the transcript actually mentions (GPT otherwise copies the examples in its prompt), then geocodes each new name through Nominatim inside an SF bounding box at 1 request/second. Hits get inserted into `places`; the `(place, episode)` pairs go into `place_mentions`. Misses are dropped — the map only shows places that successfully geocoded. `score-places` then fills in the sentiment columns and refreshes the narratives of the places involved. The site shows only the quotes and their times; the sentiment and narratives are no longer shown.
+These are populated by steps 6 and 7 of the episode pipeline. `extract-places` asks GPT-4o-mini for the SF place names in the whole transcript (after the intro), keeps only names the transcript actually mentions (GPT otherwise copies the examples in its prompt), then geocodes each new name through Nominatim inside an SF bounding box at 1 request/second. Hits get inserted into `places`; the `(place, episode)` pairs go into `place_mentions`. Misses are dropped — the map only shows places that successfully geocoded. `score-places` (the name is from when it also scored sentiment) then has GPT-4o-mini pick each place's quote from the lines around its mentions.
 
 #### Frontend (`map.html`)
 
@@ -149,7 +149,7 @@ All scripts are in `scripts/` and run locally with Node.js:
 
 | Script | Purpose |
 |---|---|
-| `process-episode.js` | One episode through the local pipeline: transcribe (whisper.cpp, or `--engine openai` for the Cloudflare pipeline's own Whisper code), seed D1, embeddings, title + summary, "Skip to interview", .m4a upload. whisper.cpp gets a one-second test run first and a time limit, since its GPU start-up can hang on this Mac (`--no-gpu` runs it on the CPU, about 2.5x the recording's length). It uses the Worker's code for cleaning, loops, summaries, embeddings and interview times, so both pipelines agree. The seed step refuses a transcript that ends past its recording or stops before 90% of it (`--accept-short` to seed one anyway), re-seeds when D1 holds a different transcript, and gives the episode the recording's real length; it replaces the lines in one D1 import (`wrangler d1 execute --file`), so a crash leaves the old transcript or the new one, never part of one (production D1 answers no other queries for the few seconds an import takes). With `--episode-id` and transcribe, seed-db and upload-audio skipped, no audio file is needed (e.g. to redo an episode's embeddings). No places or sentiment; new episodes use the drag-and-drop pipeline. |
+| `process-episode.js` | One episode through the local pipeline: transcribe (whisper.cpp, or `--engine openai` for the Cloudflare pipeline's own Whisper code), seed D1, embeddings, title + summary, "Skip to interview", .m4a upload. whisper.cpp gets a one-second test run first and a time limit, since its GPU start-up can hang on this Mac (`--no-gpu` runs it on the CPU, about 2.5x the recording's length). It uses the Worker's code for cleaning, loops, summaries, embeddings and interview times, so both pipelines agree. The seed step refuses a transcript that ends past its recording or stops before 90% of it (`--accept-short` to seed one anyway), re-seeds when D1 holds a different transcript, and gives the episode the recording's real length; it replaces the lines in one D1 import (`wrangler d1 execute --file`), so a crash leaves the old transcript or the new one, never part of one (production D1 answers no other queries for the few seconds an import takes). With `--episode-id` and transcribe, seed-db and upload-audio skipped, no audio file is needed (e.g. to redo an episode's embeddings). No places or place quotes; new episodes use the drag-and-drop pipeline. |
 | `repair-archive.js` | Redo damaged transcripts from a worklist, checking each new one before it replaces the live one; see "Repairing damaged transcripts" below. |
 | `scan-transcripts.js` | Read-only scan of the transcripts in D1 for loops, holes, early stops, wrong-language lines, prompt echoes and wrong durations (`--m4a` measures each .m4a too; `--json` keeps the findings to compare scans). |
 | `clean-junk-lines.js` | Delete junk lines in D1 by rule (the prompt read back, loop repeats, lines that are only an `https://` address, optionally wrong-language openings), back the episode up first and redo its embeddings; a dry run unless `--yes`. |
@@ -168,7 +168,7 @@ All scripts are in `scripts/` and run locally with Node.js:
 | `merge-episode.js` | Merge a same-date duplicate into the canonical episode: backs up both, gives the canonical the duplicate's transcript and `--mp3` as its audio (refused if the transcript runs past the MP3's end), keeps reviewed titles, summaries, guests and interview times, then deletes the duplicate and all its vectors. |
 | `episode-backup.js` | Back up one episode (D1 rows, every search vector listed under its ID, local transcript, with `--with-audio` its .m4a) with restore SQL and a README, in `transcripts/.backups/`. |
 | `repair-missing-m4a.js` | Make and upload the .m4a for episodes that only have their MP3 (run it after each Thursday's show). A dry run unless `--yes`, which backs up each `audio_file` (with `restore.sql`) first. |
-| `redo-places.js` | Redo one episode's places and their sentiment with the pipeline's own code (`--no-places` for every episode that has none). |
+| `redo-places.js` | Redo one episode's places and their quotes with the pipeline's own code (`--no-places` for every episode that has none). |
 
 Transcript files (`transcripts/<episode-id>.json`, git-ignored) are written the same way by both engines (`scripts/transcript-file.js`): spelling fixes ("soldier" → "Suldrew") and loop removal happen before saving, and a `meta` block records the engine, model, settings, the recording's real length, what was removed, holes of 5+ minutes, and whether it covers the recording. An episode that lost 50+ lines to a loop, has a 5-minute hole or stops early goes on the re-transcribe list, `transcripts/.retranscribe/episodes.json`. The archive folder the scripts read is `ARCHIVE_DIR` in `scripts/lib.js` (the BFF.fm archive in iCloud; set `ROE_ARCHIVE_DIR` to use another).
 

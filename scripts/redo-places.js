@@ -3,8 +3,7 @@
  * Redo an episode's places with the pipeline's own code (roe-pipeline/src):
  * GPT reads the whole transcript from D1 and names the SF places; only places
  * the show actually mentions are kept; new ones are geocoded; the episode's
- * place links are replaced; then each place is scored for how the hosts talked
- * about it, and the narratives of those places are refreshed.
+ * place links are replaced; then each place gets the quote the map shows.
  *
  * Usage:
  *   node scripts/redo-places.js <episode-id> [<episode-id> …]
@@ -17,7 +16,7 @@
 import { loadEnv, queryJSON, escapeSQL, parseFlags } from './lib.js';
 import { remoteD1 } from './remote-d1.js';
 import { extractAndSeedPlaces } from '../roe-pipeline/src/places.js';
-import { scoreAndSeedSentiment } from '../roe-pipeline/src/sentiment.js';
+import { seedPlaceQuotes } from '../roe-pipeline/src/place-mentions.js';
 
 const MIN_LINES = 50; // below this there's nothing to find (e.g. "Recording Lost")
 
@@ -33,7 +32,7 @@ async function redoPlaces(db, episodeId, apiKey, target) {
 	const warn = message => console.warn(`  ${message}`);
 	console.log(`${episodeId}: ${segments.length} lines`);
 	await extractAndSeedPlaces(db, episodeId, segments, apiKey, { warn });
-	await scoreAndSeedSentiment(db, episodeId, segments, apiKey, { warn });
+	await seedPlaceQuotes(db, episodeId, segments, apiKey, { warn });
 	const [{ n }] = queryJSON(`SELECT COUNT(*) AS n FROM place_mentions WHERE episode_id = '${escapeSQL(episodeId)}'`, target);
 	console.log(`${episodeId}: ${n} places linked`);
 }
