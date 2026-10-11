@@ -1,0 +1,77 @@
+// node --test roe-search/test/
+// mini-globe.js's pure helpers: where a place sits on the globe, the camera's pose and distance, what's left out.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { R, K, MIN_DIST, kmToDir, northUpPose, centreKm, chooseDist, onGlobe, isBlank, tipBelow, listNames } from '../src/mini-globe.js';
+
+const close = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+test('Twin Peaks is the top of the planet, and a km point lies 14.5° of arc away per km, north toward -Z', () => {
+	assert.deepEqual(kmToDir(0, 0), [0, 1, 0]);
+	for (const [x, y] of [[1, 0], [0, 2], [-3, 1.5], [6, -4]]) {
+		const v = kmToDir(x, y);
+		assert.ok(close(Math.hypot(...v), 1), 'a unit vector');
+		assert.ok(close(Math.acos(v[1]), Math.hypot(x, y) * K), 'its arc from the top');
+	}
+	assert.ok(kmToDir(2, 0)[0] > 0, 'east is +X');
+	assert.ok(kmToDir(0, 2)[2] < 0, 'north is -Z');
+});
+
+test('the camera sits dist from the centre, 0.35 km south of the place, with north up the screen', () => {
+	const { cam, up } = northUpPose(1.5, 2, 30);
+	assert.ok(close(Math.hypot(...cam), 30));
+	assert.ok(close(Math.hypot(...up), 1));
+	assert.ok(close(dot(up, cam), 0, 1e-9), 'up is square to the view');
+	const at = kmToDir(1.5, 2), north = kmToDir(1.5, 2.5).map((v, i) => v - at[i]);
+	assert.ok(dot(up, north) > 0, 'up points north');
+	assert.ok(close(dot(cam.map(v => v / 30), kmToDir(1.5, 2 - 0.35)), 1), 'over the point 0.35 km south');
+});
+
+test('the middle of the places is the middle of their box', () => {
+	assert.deepEqual(centreKm([[0, 0], [4, 2], [1, -6]]), [2, -2]);
+	assert.deepEqual(centreKm([[3, 3]]), [3, 3]);
+});
+
+test('the distance is the closest that fits, never under the minimum, and the farthest when nothing fits', () => {
+	const tried = [];
+	assert.equal(chooseDist(d => (tried.push(d), d >= 26), 24, 34), 26);
+	assert.equal(tried[0], 24, 'starts at the minimum');
+	assert.equal(chooseDist(() => true, 24, 34), 24);
+	assert.equal(chooseDist(() => false, 24, 34), 34);
+	assert.equal(chooseDist(() => true, 24, 20), 20, 'a whole-planet view closer than the minimum is used as it is');
+});
+
+test("places off the globe are left out, and each kept place carries its km point", () => {
+	const pinKm = (lat, lng) => (lng > -122.3 ? null : [lng, lat]);
+	const kept = onGlobe([
+		{ name: 'Ferry Building', lat: 37.79, lng: -122.39 },
+		{ name: 'Lake Merritt', lat: 37.8, lng: -122.25 },
+	], pinKm);
+	assert.deepEqual(kept, [{ name: 'Ferry Building', lat: 37.79, lng: -122.39, km: [-122.39, 37.79] }]);
+});
+
+test('a picture is blank only when no sampled pixel has any alpha', () => {
+	const rgba = new Uint8ClampedArray(4 * 64);
+	assert.equal(isBlank(rgba), true);
+	rgba[3 + 4 * 16] = 1;
+	assert.equal(isBlank(rgba), false);
+});
+
+test("a pin's name goes below it when there's no room above", () => {
+	assert.equal(tipBelow(10, 22), true);
+	assert.equal(tipBelow(80, 22), false);
+});
+
+test('the alt text names up to ten places, then says how many more', () => {
+	assert.equal(listNames(['Dolores Park']), 'Dolores Park');
+	assert.equal(listNames(['A', 'B']), 'A and B');
+	assert.equal(listNames(['A', 'B', 'C']), 'A, B and C');
+	assert.equal(listNames(['A', 'B', 'C', 'D'], 2), 'A, B and 2 more');
+});
+
+test('the closest view keeps the planet untilted (the globe tilts it closer than 24)', () => {
+	assert.ok(MIN_DIST >= 24);
+	assert.equal(R, 10);
+});
