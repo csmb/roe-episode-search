@@ -6,8 +6,7 @@
 <title>Roll Over Easy</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>">
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())); // none of these pages uses one; clear any that another local project left on this origin</script>
-<link rel="stylesheet" href="/vendor/leaflet-1.9.4.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H">
-<script defer src="/vendor/leaflet-1.9.4.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH"></script>
+<script type="module" src="/mini-globe.js"></script>
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-RD606EZEGG"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-RD606EZEGG');</script>
 <style>
@@ -384,6 +383,7 @@
 		height: 200px;
 		border-radius: 8px;
 		border: 1px solid #e0e0e0;
+		background: #eef0f1; /* until its map loads */
 	}
 	.episode-mini-map .leaflet-control-zoom { display: none; }
 	.map-places-label {
@@ -524,8 +524,8 @@ document.addEventListener('click', (e) => {
 let currentAudioSrc = '';
 let pendingSeek = null;
 let lastPlay = null; // playAt's last arguments, for trying a failed load again
-// Leaflet loads deferred, so it runs after this script: the mini-maps wait for it, the cards don't
-const leafletReady = new Promise(resolve => {
+// mini-globe.js is a module, so it runs after this script: the mini-maps wait for it, the cards don't
+const miniGlobeReady = new Promise(resolve => {
 	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', resolve, { once: true });
 	else resolve();
 });
@@ -761,8 +761,8 @@ async function loadEpisodeMap(episodeId, index, prefix) {
 		const res = await fetch('/api/episode/' + encodeURIComponent(episodeId) + '/places');
 		const data = await res.json();
 		if (!data.places || data.places.length === 0) return;
-		await leafletReady;
-		if (typeof L === 'undefined') return; // it didn't load: no map
+		await miniGlobeReady;
+		if (!window.MiniGlobe) return; // it didn't load: no map
 
 		const wrap = document.getElementById(prefix + '-map-wrap-' + index);
 		const container = document.getElementById(prefix + '-map-' + index);
@@ -779,36 +779,9 @@ async function loadEpisodeMap(episodeId, index, prefix) {
 			}
 			label.innerHTML = text;
 		}
-		initMiniMap(container, data.places);
+		MiniGlobe.show(container, data.places);
 	} catch (err) {
 		// silently skip
-	}
-}
-
-// A picture of where the show went, not a map to explore: a swipe that starts on
-// it scrolls the page, and it takes no keyboard focus. Its places still name themselves on a tap.
-function initMiniMap(container, places) {
-	const map = L.map(container, {
-		dragging: false, touchZoom: false, doubleClickZoom: false, scrollWheelZoom: false, boxZoom: false, keyboard: false, zoomControl: false,
-	});
-	L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
-		attribution: 'Tiles &copy; Esri',
-		maxNativeZoom: 16,
-		maxZoom: 20,
-	}).addTo(map);
-
-	const markers = places.map(p =>
-		L.circleMarker([p.lat, p.lng], {
-			radius: 7, fillColor: '#e85d04', color: '#e85d04',
-			weight: 1, opacity: 0.8, fillOpacity: 0.7,
-		}).bindTooltip(escapeHtml(p.name)).addTo(map)
-	);
-
-	if (places.length === 1) {
-		map.setView([places[0].lat, places[0].lng], 15);
-	} else {
-		const group = L.featureGroup(markers);
-		map.fitBounds(group.getBounds().pad(0.15));
 	}
 }
 
