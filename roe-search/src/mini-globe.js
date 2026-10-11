@@ -75,6 +75,27 @@ export function listNames(names, max = 10) {
 	return shown.slice(0, -1).join(', ') + ' and ' + shown[shown.length - 1];
 }
 
+// The share of a picture drawn on (any alpha), sampled: near 1 for ground filling the card, less with sky around the
+// planet, 0 for nothing drawn.
+export function alphaShare(rgba, step = 16) {
+	let n = 0, on = 0;
+	for (let i = 3; i < rgba.length; i += 4 * step) { n++; if (rgba[i] > 0) on++; }
+	return n ? on / n : 0;
+}
+
+// How far (px) to slide a name tip sideways so it stays inside its card; 0 when it fits.
+export function tipShift(cardLeft, cardRight, tipLeft, tipRight, margin = 4) {
+	if (tipLeft < cardLeft + margin) return cardLeft + margin - tipLeft;
+	if (tipRight > cardRight - margin) return cardRight - margin - tipRight;
+	return 0;
+}
+
+// Spots in the order the globe draws their pins (setPins: north first), so in a cluster the pin on top has its
+// spot on top.
+export function drawOrder(spots) {
+	return spots.slice().sort((a, b) => b.km[1] - a.km[1]);
+}
+
 // ---------- In the browser ----------
 
 const GLOBE_SRC = '/globe/tiny-sf-caecccf.html?embed';   // scripts/sync-globe.sh points this at the newest copy
@@ -83,7 +104,8 @@ const LEAFLET_FILES = [
 	['/vendor/leaflet-1.9.4.css', 'sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H'],
 	['/vendor/leaflet-1.9.4.js', 'sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH'],
 ];
-const READY_WAIT = 20000;      // ms for the globe to say 'ready' and finish building
+const READY_WAIT = 20000;      // ms (the page in view) for the globe to say 'ready' and finish building
+const FRAME_WAIT = 3000;       // ms (the page in view) for the globe to draw a frame
 const RELEASE_AFTER = 30000;   // ms with no picture waiting before the globe goes (it holds ~450 MB)
 const PIN_COLOR = '#e85d04';
 const PIN_SIZE = 0.4;          // of /map's pin: 0.5 piles up downtown on busy shows (the probe, plan Task 2)
@@ -93,18 +115,25 @@ const MAX_SCALE = 1.2;          // how far past the whole-planet view a busy sho
 const OVERLAY_MASK = 1 << 1;   // the globe's OVERLAY layer, drawn last in a frame (test/globe-copy.test.js)
 const FIT_MARGIN = 4;          // px kept clear around the pins
 const TIP_H = 22;              // px, a name tip's height
+const NEAR_DIST = 14;          // the load check's close view (ground fills the card) …
+const LIVE_GAP = 0.15;         // … and how much more of it must be drawn on than of the far view
 
 const CSS = `
-.mg { position: relative; overflow: hidden;
+.mg { position: relative; overflow: hidden; container-type: size;
 	background: radial-gradient(130% 95% at 50% 108%, #ffe6ad 0%, #ffd3de 20%, #a6e0ff 50%, #4fb4f2 100%); }
 .mg::before { content: ''; position: absolute; inset: 0;
 	background-image: radial-gradient(rgba(255,255,255,.3) 1.3px, transparent 1.9px); background-size: 11px 11px; }
-.mg-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* The picture with its spots and tip, as one box of the picture's shape covering the card: a card that has changed
+   shape since crops the picture, and the spots move with it. */
+.mg-stage { position: absolute; left: 50%; top: 50%; translate: -50% -50%; aspect-ratio: var(--ar);
+	width: 100%; width: max(100cqw, 100cqh * var(--ar)); }
+.mg-pic { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .mg-in { animation: mg-in .3s ease-out; }
 @keyframes mg-in { from { opacity: 0; } }
 .mg-spot { position: absolute; transform: translate(-50%, -100%); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .mg-tip { position: absolute; transform: translateX(-50%); height: ${TIP_H}px; padding: 0 6px; border-radius: 4px;
 	background: #fff; color: #222; font-size: 12px; line-height: ${TIP_H}px; white-space: nowrap;
+	max-width: 180px; overflow: hidden; text-overflow: ellipsis;
 	box-shadow: 0 1px 4px rgba(0,0,0,.25); pointer-events: none; z-index: 1; }
 `;
 
@@ -112,8 +141,8 @@ let frame = null;        // the hidden <iframe>
 let globe = null;        // its tinySF, once built and checked
 let loading = null;      // the promise of it
 let homeDist = 0;        // the globe's whole-planet distance (its 'city' view) for this frame's size
-let size = null;         // [w, h], CSS px of the frame: the first card that asked
-let pending = null;      // the copy waiting for the next complete frame
+let size = null;         // [w, h], CSS px of the frame: the card it last drew
+let pending = null;      // { take, fail }: the copy waiting for the next complete frame
 let failed = false;      // the globe can't run here: flat maps for the rest of this page view
 let losses = 0;          // 3D canvases lost (a phone backgrounding the tab)
 let busy = false, releaseTimer = null, leaflet = null;
@@ -141,6 +170,8 @@ async function pump() {
 		try {
 			if (!(await drawPicture(g, job))) flatMap(job.container, job.places);
 		} catch (err) {
+			// its globe's canvas was lost mid-picture (the tab went to the background): the next globe draws it
+			if (!globe && losses === 1) { queue.unshift(job); continue; }
 			console.warn('mini-globe:', err.message);
 			flatMap(job.container, job.places);
 		}
@@ -165,6 +196,19 @@ function waitUntilNear({ container, places }) {
 	io.observe(container);
 }
 
+// A time limit that only runs while the page is in view: a background tab draws no frames, and its globe mustn't
+// count that against itself (it would give up on a page opened in the background).
+function visibleTimer(ms, fn) {
+	let t = null;
+	const arm = () => { clearTimeout(t); t = document.hidden ? null : setTimeout(() => { stop(); fn(); }, ms); };
+	const stop = () => { clearTimeout(t); document.removeEventListener('visibilitychange', arm); };
+	document.addEventListener('visibilitychange', arm);
+	arm();
+	return stop;
+}
+
+const cardSize = el => [Math.round(el.clientWidth) || 200, Math.round(el.clientHeight) || 200];
+
 function giveUp(err, job) {
 	failed = true;
 	console.warn('mini-globe: flat maps from here on:', err.message);
@@ -178,10 +222,10 @@ function ensureGlobe(container) {
 	if (globe) return Promise.resolve(globe);
 	if (losses >= 2) return Promise.reject(new Error('the 3D canvas was lost twice'));
 	if (loading) return loading;
-	size ??= [Math.round(container.clientWidth) || 200, Math.round(container.clientHeight) || 200];
+	size = cardSize(container);
 	loading = new Promise((resolve, reject) => {
 		let settled = false;
-		const timer = setTimeout(() => done(new Error(`the globe wasn't ready in ${READY_WAIT / 1000} s`)), READY_WAIT);
+		const stopTimer = visibleTimer(READY_WAIT, () => done(new Error(`the globe wasn't ready in ${READY_WAIT / 1000} s`)));
 		const onMessage = e => {
 			if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
 			const m = e.data?.tinySF;
@@ -197,7 +241,7 @@ function ensureGlobe(container) {
 				hookCapture(g);
 				g.setView('city', false);
 				homeDist = g.camera.position.length();
-				g.setActive(false);
+				await drawsLive(g);
 				g.renderer.domElement.addEventListener('webglcontextlost', () => { losses++; release(); }, { once: true });
 				done(null, g);
 			} catch (err) {
@@ -207,7 +251,7 @@ function ensureGlobe(container) {
 		function done(err, g) {
 			if (settled) return;
 			settled = true;
-			clearTimeout(timer);
+			stopTimer();
 			removeEventListener('message', onMessage);
 			loading = null;
 			if (err) { release(); reject(err); }
@@ -229,7 +273,9 @@ function ensureGlobe(container) {
 
 function release() {
 	clearTimeout(releaseTimer);
+	pending?.fail(new Error('the globe was released'));
 	pending = null;
+	size = null;
 	frame?.remove();
 	frame = null;
 	globe = null;
@@ -248,6 +294,23 @@ function selfCheck(g) {
 	return null;
 }
 
+// The frame has to really draw: a browser can keep running a hidden page's frames without updating its picture
+// (Chrome does at opacity 0), and every card would then get the same stale one. So two views at load: close in,
+// ground fills the card; far out, sky surrounds the planet.
+async function drawsLive(g) {
+	const share = async d => {
+		g.camera.position.setLength(d);
+		g.camera.lookAt(0, 0, 0);
+		g.camera.updateMatrixWorld();
+		const c = await nextFrame();
+		return alphaShare(c.getContext('2d').getImageData(0, 0, c.width, c.height).data);
+	};
+	g.setActive(true);
+	const near = await share(NEAR_DIST), far = await share(homeDist * MAX_SCALE);
+	g.setActive(false);
+	if (near - far < LIVE_GAP) throw new Error(`the hidden globe doesn't draw here (${near.toFixed(2)} drawn close in, ${far.toFixed(2)} far out)`);
+}
+
 // A WebGL canvas keeps a frame only until it's shown, so the copy is taken inside the frame: right after the
 // globe's last pass, which draws its overlay layer straight to the screen.
 function hookCapture(g) {
@@ -255,7 +318,7 @@ function hookCapture(g) {
 	r.render = function (scene, camera) {
 		render.call(this, scene, camera);
 		if (pending && camera.layers.mask === OVERLAY_MASK && this.getRenderTarget() === null) {
-			const take = pending;
+			const { take } = pending;
 			pending = null;
 			take(this.domElement);
 		}
@@ -263,15 +326,16 @@ function hookCapture(g) {
 }
 function nextFrame() {
 	return new Promise((resolve, reject) => {
-		const timer = setTimeout(() => { pending = null; reject(new Error('the globe drew no frame')); }, 3000);
-		pending = gl => {
-			clearTimeout(timer);
+		const stop = visibleTimer(FRAME_WAIT, () => { pending = null; reject(new Error('the globe drew no frame')); });
+		const fail = err => { stop(); reject(err); };
+		pending = { fail, take: gl => {
+			stop();
 			const c = document.createElement('canvas');
 			c.width = gl.width;
 			c.height = gl.height;
 			c.getContext('2d').drawImage(gl, 0, 0);
 			resolve(c);
-		};
+		} };
 	});
 }
 
@@ -279,6 +343,19 @@ function nextFrame() {
 async function drawPicture(g, { container, places }) {
 	const pts = onGlobe(places, (lat, lng) => g.pinKm(lat, lng));
 	if (!pts.length) return false;
+	g.setActive(true);
+	const want = cardSize(container);
+	if (want[0] !== size[0] || want[1] !== size[1]) {
+		// a card of another shape (the window crossed 768 px): the frame takes its size, and the globe refits its
+		// camera and canvas on its window's resize, before its next frame
+		size = want;
+		frame.style.width = `${want[0]}px`;
+		frame.style.height = `${want[1]}px`;
+		await nextFrame();
+		await nextFrame();
+		g.setView('city', false);
+		homeDist = g.camera.position.length();
+	}
 	const [w, h] = size;
 	g.setPins(pts.map(p => ({ id: p.name, lat: p.lat, lng: p.lng, color: PIN_COLOR, size: PIN_SIZE })), { grow: PIN_GROW });
 	const cam = g.camera, V = cam.position.constructor;
@@ -311,8 +388,7 @@ async function drawPicture(g, { container, places }) {
 	};
 	pose(chooseDist(fits, planetMinDist(cam.fov, w, h), homeDist * MAX_SCALE));
 	const pinH = g.pinPx() * PIN_SIZE;
-	const spots = pts.flatMap((p, i) => facing(anchors[i]) ? [{ name: p.name, at: screen(anchors[i]) }] : []);
-	g.setActive(true);
+	const spots = drawOrder(pts.flatMap((p, i) => facing(anchors[i]) ? [{ name: p.name, km: p.km, at: screen(anchors[i]) }] : []));
 	let canvas = null;
 	for (let tries = 0; tries < 2 && !canvas; tries++) {
 		let c;
@@ -347,7 +423,11 @@ function showPicture(container, url, spots, pinH, names) {
 	tip.className = 'mg-tip';
 	tip.setAttribute('aria-hidden', 'true');
 	tip.hidden = true;
-	container.replaceChildren(img, ...els, tip);
+	const stage = document.createElement('div');
+	stage.className = 'mg-stage';
+	stage.style.setProperty('--ar', String(w / h));
+	stage.append(img, ...els, tip);
+	container.replaceChildren(stage);
 	container.classList.add('mg');
 	const showTip = el => {
 		tip.textContent = el.dataset.name;
@@ -355,12 +435,18 @@ function showPicture(container, url, spots, pinH, names) {
 		tip.style.top = tipBelow(Number(el.dataset.top), TIP_H)
 			? `calc(${el.style.top} + 4px)`
 			: `calc(${el.style.top} - ${spotH + TIP_H + 4}px)`;
+		tip.style.translate = '';
 		tip.hidden = false;
+		const c = container.getBoundingClientRect(), t = tip.getBoundingClientRect();
+		tip.style.translate = `${tipShift(c.left, c.right, t.left, t.right)}px 0`;
 	};
 	const isSpot = t => t.classList?.contains('mg-spot');
+	let pointer = 'mouse';
+	container.addEventListener('pointerdown', e => { pointer = e.pointerType; });
 	container.addEventListener('pointerover', e => { if (e.pointerType === 'mouse' && isSpot(e.target)) showTip(e.target); });
 	container.addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && isSpot(e.target)) tip.hidden = true; });
 	container.addEventListener('click', e => {
+		if (pointer === 'mouse') return;   // a mouse names a pin on hover; its click mustn't hide the name again
 		if (!isSpot(e.target)) { tip.hidden = true; return; }
 		if (!tip.hidden && tip.textContent === e.target.dataset.name) tip.hidden = true;
 		else showTip(e.target);
