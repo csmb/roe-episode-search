@@ -958,8 +958,7 @@ async function handlePlaceDetail(url, env, request) {
 	if (!place) return json({ error: 'Place not found' }, 404, request);
 
 	const { results: rows } = await env.DB.prepare(
-		`SELECT pm.episode_id, e.title, pm.sentiment, pm.sentiment_label,
-		        pm.snippet, pm.snippet_start_ms
+		`SELECT pm.episode_id, e.title, pm.snippet, pm.snippet_start_ms
 		 FROM place_mentions pm JOIN episodes e ON e.id = pm.episode_id
 		 WHERE pm.place_id = ?1`
 	).bind(place.id).all();
@@ -968,20 +967,11 @@ async function handlePlaceDetail(url, env, request) {
 		episode_id: r.episode_id,
 		date: (String(r.episode_id).match(/(\d{4}-\d{2}-\d{2})/) || [])[1] || '',
 		title: r.title,
-		score: r.sentiment,
-		label: r.sentiment_label,
 		snippet: r.snippet,
 		snippet_start_ms: r.snippet_start_ms,
 	})).sort((a, b) => a.date.localeCompare(b.date));
 
-	const n = await env.DB.prepare(
-		'SELECT early_text, recent_text, arc_text FROM place_narratives WHERE place_id = ?1'
-	).bind(place.id).first();
-	const narrative = n
-		? { early: n.early_text, recent: n.recent_text, arc: n.arc_text }
-		: null;
-
-	return json({ name: place.name, episode_count: series.length, series, narrative }, 200, request);
+	return json({ name: place.name, episode_count: series.length, series }, 200, request);
 }
 
 async function handleAdminApi(url, env, request) {

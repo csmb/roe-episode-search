@@ -83,7 +83,7 @@ Both are served by `roe-search/src/index.js`:
 |---|---|---|
 | `GET /map` | inline | Returns the imported `map.html` as `text/html`. No params, no auth, no rate limit. |
 | `GET /api/map-places` | `handleMapPlaces` | Returns every geocoded place plus its episode list in a single JSON payload. |
-| `GET /api/place-detail?name=` | `handlePlaceDetail` | One place: each episode's sentiment score and label, a quote with its start time (for `/?episode=…&t=` links), and the place's narrative. `/map?place=` opens it directly. |
+| `GET /api/place-detail?name=` | `handlePlaceDetail` | One place: the episodes that mention it, each with a quote and its start time (for `/?episode=…&t=` links). `/map?place=` opens it directly. |
 | `GET /api/episode/{id}/places` | `handleEpisodePlaces` | The places one episode mentions, for the mini-maps on episode cards. |
 
 `/api/map-places` runs two D1 queries and joins them in JS:
@@ -112,7 +112,7 @@ Three tables in D1 back the map (`schema.sql`):
 - `place_mentions(place_id, episode_id, sentiment, sentiment_label, snippet, snippet_start_ms, analyzed_at)` — composite primary key, so a place mentioned twice in one episode still counts as one mention. The other columns hold how the hosts talked about the place in that episode, with a quote and its start time.
 - `place_narratives(place_id, early_text, recent_text, arc_text, episode_count, year_min, year_max, generated_at)` — how the hosts' take on a place changed, written for places in 3+ episodes across 2+ years.
 
-These are populated by steps 6 and 7 of the episode pipeline. `extract-places` asks GPT-4o-mini for the SF place names in the whole transcript (after the intro), keeps only names the transcript actually mentions (GPT otherwise copies the examples in its prompt), then geocodes each new name through Nominatim inside an SF bounding box at 1 request/second. Hits get inserted into `places`; the `(place, episode)` pairs go into `place_mentions`. Misses are dropped — the map only shows places that successfully geocoded. `score-places` then fills in the sentiment columns and refreshes the narratives of the places involved.
+These are populated by steps 6 and 7 of the episode pipeline. `extract-places` asks GPT-4o-mini for the SF place names in the whole transcript (after the intro), keeps only names the transcript actually mentions (GPT otherwise copies the examples in its prompt), then geocodes each new name through Nominatim inside an SF bounding box at 1 request/second. Hits get inserted into `places`; the `(place, episode)` pairs go into `place_mentions`. Misses are dropped — the map only shows places that successfully geocoded. `score-places` then fills in the sentiment columns and refreshes the narratives of the places involved. The site shows only the quotes and their times; the sentiment and narratives are no longer shown.
 
 #### Frontend (`map.html`)
 
