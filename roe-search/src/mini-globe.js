@@ -12,6 +12,15 @@ export const K = 14.5 * Math.PI / 180;
 // untilted (its planetTilt), so the planet's curve stays in the picture; /map's whole-city view is about 34.
 export const MIN_DIST = 24;
 
+// The closest a card's camera goes and still shows a planet: its edge (about 11 from the centre, with the hills,
+// buildings and clouds) crosses the card 85% of the way from the middle to a corner, so every corner shows sky. A wide
+// phone card shows sky at its sides from MIN_DIST on; a square one has to stand farther out (measured 2026-10-11:
+// at 24 a 200 px square is all ground). vfovDeg is the globe camera's vertical field of view; w and h the card's px.
+export function planetMinDist(vfovDeg, w, h, { radius = 11, fill = 0.85 } = {}) {
+	const f = (h / 2) / Math.tan(vfovDeg * Math.PI / 360), halfDiag = Math.hypot(w, h) / 2;
+	return Math.max(MIN_DIST, Math.hypot(radius, f * radius / (fill * halfDiag)));
+}
+
 // The globe's kmToDir: a globe km point as a unit vector from the planet's centre.
 export function kmToDir(x, y) {
 	const d = Math.hypot(x, y);

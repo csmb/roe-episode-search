@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { R, K, MIN_DIST, kmToDir, northUpPose, centreKm, chooseDist, onGlobe, isBlank, tipBelow, listNames } from '../src/mini-globe.js';
+import { R, K, MIN_DIST, kmToDir, northUpPose, centreKm, chooseDist, onGlobe, isBlank, tipBelow, listNames, planetMinDist } from '../src/mini-globe.js';
 
 const close = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -74,4 +74,12 @@ test('the alt text names up to ten places, then says how many more', () => {
 test('the closest view keeps the planet untilted (the globe tilts it closer than 24)', () => {
 	assert.ok(MIN_DIST >= 24);
 	assert.equal(R, 10);
+});
+
+test("the closest view keeps the planet's edge in the card's corners: farther out for a square card than a wide one", () => {
+	const square = planetMinDist(40, 200, 200), wide = planetMinDist(40, 358, 200), tall = planetMinDist(40, 200, 260);
+	assert.ok(square > 27 && square < 28, `square card: ${square}`);
+	assert.equal(wide, MIN_DIST, 'a wide card shows sky at its sides from the minimum on');
+	assert.ok(tall > square, 'a narrower card needs to be farther out');
+	assert.ok(planetMinDist(40, 2000, 200) >= MIN_DIST, 'never under the minimum');
 });
