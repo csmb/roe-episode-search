@@ -96,6 +96,11 @@ export function drawOrder(spots) {
 	return spots.slice().sort((a, b) => b.km[1] - a.km[1]);
 }
 
+// Where a pin's name leads: the place on /map, with its card of every episode that mentions it.
+export function placeLink(name) {
+	return '/map?place=' + encodeURIComponent(name);
+}
+
 // ---------- In the browser ----------
 
 const GLOBE_SRC = '/globe/tiny-sf-caecccf.html?embed';   // scripts/sync-globe.sh points this at the newest copy
@@ -114,7 +119,8 @@ const SETTLE_FRAMES = 1;       // frames drawn before the one copied (20 look th
 const MAX_SCALE = 1.2;          // how far past the whole-planet view a busy show may stand so its pins fit
 const OVERLAY_MASK = 1 << 1;   // the globe's OVERLAY layer, drawn last in a frame (test/globe-copy.test.js)
 const FIT_MARGIN = 4;          // px kept clear around the pins
-const TIP_H = 22;              // px, a name tip's height
+const TIP_H = 22;              // px, a name tip's height with a mouse …
+const TIP_H_TOUCH = 32;        // … and on a touch screen, where it's tapped
 const NEAR_DIST = 14;          // the load check's close view (ground fills the card) …
 const LIVE_GAP = 0.15;         // … and how much more of it must be drawn on than of the far view
 
@@ -132,9 +138,14 @@ const CSS = `
 @keyframes mg-in { from { opacity: 0; } }
 .mg-spot { position: absolute; transform: translate(-50%, -100%); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .mg-tip { position: absolute; transform: translateX(-50%); height: ${TIP_H}px; padding: 0 6px; border-radius: 4px;
-	background: #fff; color: #222; font-size: 12px; line-height: ${TIP_H}px; white-space: nowrap;
+	background: #fff; color: #2563eb; font-size: 12px; line-height: ${TIP_H}px; white-space: nowrap; text-decoration: none;
 	max-width: 180px; overflow: hidden; text-overflow: ellipsis;
-	box-shadow: 0 1px 4px rgba(0,0,0,.25); pointer-events: none; z-index: 1; }
+	box-shadow: 0 1px 4px rgba(0,0,0,.25); z-index: 1; -webkit-tap-highlight-color: transparent; }
+.mg-tip::after { content: ' →'; }
+.mg-tip:hover { text-decoration: underline; }
+@media (pointer: coarse) {
+	.mg-tip { height: ${TIP_H_TOUCH}px; line-height: ${TIP_H_TOUCH}px; padding: 0 10px; font-size: 14px; max-width: 220px; }
+}
 `;
 
 let frame = null;        // the hidden <iframe>
@@ -402,7 +413,8 @@ async function drawPicture(g, { container, places }) {
 	return true;
 }
 
-// The picture, an invisible spot over each pin, and the name tip a hover (mouse) or tap shows.
+// The picture, an invisible spot over each pin, and the name a hover (mouse) or tap shows: a link to the place on
+// /map. A mouse click on a pin goes straight there.
 function showPicture(container, url, spots, pinH, names) {
 	const [w, h] = size;
 	const img = new Image();
@@ -419,10 +431,10 @@ function showPicture(container, url, spots, pinH, names) {
 		el.style.cssText = `left:${s.at[0] / w * 100}%;top:${s.at[1] / h * 100}%;width:${spotW}px;height:${spotH}px`;
 		return el;
 	});
-	const tip = document.createElement('span');
+	const tip = document.createElement('a');
 	tip.className = 'mg-tip';
-	tip.setAttribute('aria-hidden', 'true');
 	tip.hidden = true;
+	const tipH = matchMedia('(pointer: coarse)').matches ? TIP_H_TOUCH : TIP_H;
 	const stage = document.createElement('div');
 	stage.className = 'mg-stage';
 	stage.style.setProperty('--ar', String(w / h));
@@ -431,10 +443,11 @@ function showPicture(container, url, spots, pinH, names) {
 	container.classList.add('mg');
 	const showTip = el => {
 		tip.textContent = el.dataset.name;
+		tip.href = placeLink(el.dataset.name);
 		tip.style.left = el.style.left;
-		tip.style.top = tipBelow(Number(el.dataset.top), TIP_H)
+		tip.style.top = tipBelow(Number(el.dataset.top), tipH)
 			? `calc(${el.style.top} + 4px)`
-			: `calc(${el.style.top} - ${spotH + TIP_H + 4}px)`;
+			: `calc(${el.style.top} - ${spotH + tipH + 4}px)`;
 		tip.style.translate = '';
 		tip.hidden = false;
 		const c = container.getBoundingClientRect(), t = tip.getBoundingClientRect();
@@ -444,9 +457,16 @@ function showPicture(container, url, spots, pinH, names) {
 	let pointer = 'mouse';
 	container.addEventListener('pointerdown', e => { pointer = e.pointerType; });
 	container.addEventListener('pointerover', e => { if (e.pointerType === 'mouse' && isSpot(e.target)) showTip(e.target); });
-	container.addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && isSpot(e.target)) tip.hidden = true; });
+	// the name stays while the mouse moves from the pin onto it
+	container.addEventListener('pointerout', e => {
+		if (e.pointerType === 'mouse' && (isSpot(e.target) || e.target === tip) && e.relatedTarget !== tip && !isSpot(e.relatedTarget ?? {})) tip.hidden = true;
+	});
 	container.addEventListener('click', e => {
-		if (pointer === 'mouse') return;   // a mouse names a pin on hover; its click mustn't hide the name again
+		if (e.target === tip) return;   // the link opens the place on the map
+		if (pointer === 'mouse') {
+			if (isSpot(e.target)) location.href = placeLink(e.target.dataset.name);
+			return;
+		}
 		if (!isSpot(e.target)) { tip.hidden = true; return; }
 		if (!tip.hidden && tip.textContent === e.target.dataset.name) tip.hidden = true;
 		else showTip(e.target);

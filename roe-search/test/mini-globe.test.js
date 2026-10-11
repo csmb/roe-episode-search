@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { R, K, MIN_DIST, kmToDir, northUpPose, centreKm, chooseDist, onGlobe, isBlank, tipBelow, listNames, planetMinDist, alphaShare, tipShift, drawOrder } from '../src/mini-globe.js';
+import { R, K, MIN_DIST, kmToDir, northUpPose, centreKm, chooseDist, onGlobe, isBlank, tipBelow, listNames, planetMinDist, alphaShare, tipShift, drawOrder, placeLink } from '../src/mini-globe.js';
 
 const close = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -100,4 +100,9 @@ test("a name tip slides sideways to stay inside its card, and stays put when it 
 test('spots go in the order the globe draws their pins: north first, so a southern pin and its spot are on top', () => {
 	const order = drawOrder([{ name: 'Mission', km: [1, -2] }, { name: 'Marina', km: [0, 4] }, { name: 'Castro', km: [-1, 0] }]);
 	assert.deepEqual(order.map(s => s.name), ['Marina', 'Castro', 'Mission']);
+});
+
+test("a pin's name links to the place on the map", () => {
+	assert.equal(placeLink('Dolores Park'), '/map?place=Dolores%20Park');
+	assert.equal(placeLink("Fisherman's Wharf & Pier 39"), "/map?place=Fisherman's%20Wharf%20%26%20Pier%2039");
 });
