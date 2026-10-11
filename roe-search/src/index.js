@@ -7,6 +7,7 @@ import FERRY_BUILDING_WEBP from './ferry-building-v2.webp';
 import LEAFLET_JS from './vendor/leaflet-1.9.4.js';
 import LEAFLET_CSS from './vendor/leaflet-1.9.4.css';
 import FUSE_JS from './vendor/fuse-7.0.0.min.js';
+import MINI_GLOBE_JS from './mini-globe.js';
 import { HOST_NAMES } from '../../roe-pipeline/src/hosts.js';
 import { decodePathPart, ifRangeMatches, parseRange, rangeBounds, rateLimitKey } from './http.js';
 
@@ -297,6 +298,17 @@ async function handleRequest(request, env) {
 	// pages' Leaflet and Fuse, served from here rather than unpkg so a slow or
 	// failed CDN can't hold up or break a page. Cached for good, so a new version
 	// needs a new name: the file, here and in the pages that use it.
+	// The episode cards' mini-maps (src/mini-globe.js). Re-checked on every visit, so its name never has to change
+	// (Leaflet's and Fuse's are versioned and kept for good instead).
+	if (url.pathname === '/mini-globe.js') {
+		return new Response(MINI_GLOBE_JS, {
+			headers: {
+				'Content-Type': 'text/javascript; charset=utf-8',
+				'Cache-Control': 'no-cache',
+				'X-Content-Type-Options': 'nosniff',
+			},
+		});
+	}
 	const asset = STATIC_FILES[url.pathname];
 	if (asset) {
 		return new Response(asset[0], {

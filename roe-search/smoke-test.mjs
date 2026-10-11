@@ -5,9 +5,10 @@
  * 34357ed did in April) fails loudly. A few checks also pin behaviour: search
  * ranking, On This Day (today's Pacific date, and the fallback), /latest
  * skipping unfinished episodes, the header photo and the Leaflet and Fuse files
- * the pages use, the map's globe and its three.js modules, the .m4a audio path
+ * the pages use, the mini-maps' script (/mini-globe.js: re-checked each visit,
+ * framing the map's globe), the map's globe and its three.js modules, the .m4a audio path
  * (the oldest show) with its validators, the map's cache header, and the http
- * and www redirects with HSTS. Read-only; 37 requests (34 against another
+ * and www redirects with HSTS. Read-only; 38 requests (35 against another
  * address), and one more with ADMIN_PASSWORD set (search ranking needs the
  * admin password).
  *
@@ -48,6 +49,12 @@ for (const [name, path] of [['homepage', '/'], ['episodes page', '/episodes'], [
 		: !String(body).includes('<html') ? 'not HTML'
 		: String(body).includes('unpkg.com') ? 'still loads a library from unpkg' : null);
 }
+// The episode cards' mini-maps (src/mini-globe.js): served by the Worker, re-checked on every visit.
+const miniGlobe = String(await check('mini-globe script', '/mini-globe.js', (res, body) =>
+	res.status !== 200 ? `status ${res.status}`
+		: !/^text\/javascript/.test(res.headers.get('content-type') || '') ? `content-type ${res.headers.get('content-type')}`
+		: res.headers.get('cache-control') !== 'no-cache' ? `Cache-Control is ${JSON.stringify(res.headers.get('cache-control'))}`
+		: !String(body).includes('window.MiniGlobe') ? "doesn't define window.MiniGlobe" : null) || '');
 // The header photo the homepage points at: served by the Worker as a small WebP.
 const hero = String(pages['/'] || '').match(/class="hero-image" src="([^"]+)"/)?.[1];
 if (!hero?.startsWith('/')) failures.push(`header image: the homepage points at ${hero ?? 'nothing'}, not the Worker`);
@@ -59,8 +66,11 @@ else {
 }
 // Leaflet and Fuse, served by the Worker for the map pages (no CDN), each the bytes its page's
 // integrity hash names: a file changed without a new name would be refused by browsers, and kept for a year
-const vendor = new Map([...Object.values(pages).join('\n').matchAll(/(?:src|href)="(\/vendor\/[^"]+)" integrity="(sha384-[^"]+)"/g)].map((m) => [m[1], m[2]]));
-if (vendor.size !== 3) failures.push(`vendor files: the pages use ${[...vendor.keys()].join(', ') || 'none'}, expected Leaflet's .js and .css and Fuse`);
+const vendor = new Map([
+	...[...Object.values(pages).join('\n').matchAll(/(?:src|href)="(\/vendor\/[^"]+)" integrity="(sha384-[^"]+)"/g)],
+	...[...miniGlobe.matchAll(/\['(\/vendor\/[^']+)', '(sha384-[^']+)'\]/g)],   // Leaflet, for the flat-map fallback
+].map((m) => [m[1], m[2]]));
+if (vendor.size !== 3) failures.push(`vendor files: the pages and /mini-globe.js use ${[...vendor.keys()].join(', ') || 'none'}, expected Leaflet's .js and .css and Fuse`);
 for (const [path, integrity] of vendor) {
 	await check(`vendor ${path}`, path, (res, body) =>
 		res.status !== 200 ? `status ${res.status}`
@@ -94,6 +104,8 @@ else {
 		}
 	}
 }
+// The mini-maps' hidden globe is the copy the map page frames (scripts/sync-globe.sh points both at it).
+if (globePath && !miniGlobe.includes(`'${globePath}?embed'`)) failures.push(`mini-globe script: doesn't load ${globePath}, the map page's globe`);
 await check('robots.txt', '/robots.txt', (res, body) =>
 	res.status !== 200 ? `status ${res.status}` : !/Disallow: \//.test(body) ? 'does not block crawlers' : null);
 // Only rollovereasy.org answers http and www (with a redirect to https://rollovereasy.org) and sends HSTS.
