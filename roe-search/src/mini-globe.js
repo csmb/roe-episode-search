@@ -126,8 +126,9 @@ const SETTLE_FRAMES = 1;       // frames drawn before the one copied (20 look th
 const MAX_SCALE = 1.2;          // how far past the whole-planet view a busy show may stand so its pins fit
 const OVERLAY_MASK = 1 << 1;   // the globe's OVERLAY layer, drawn last in a frame (test/globe-copy.test.js)
 const FIT_MARGIN = 4;          // px kept clear around the pins
-const TIP_H = 22;              // px, one name's height in the list with a mouse …
+const TIP_H = 24;              // px, one name's height in the list with a mouse (touching rows need 24: WCAG 2.5.8) …
 const TIP_H_TOUCH = 32;        // … and on a touch screen, where it's tapped
+const TOUCH_REACH = 16;        // px around a tap in which a pin counts as tapped (a finger is wider than its point)
 const NEAR_DIST = 14;          // the load check's close view (ground fills the card) …
 const LIVE_GAP = 0.15;         // … and how much more of it must be drawn on than of the far view
 
@@ -149,7 +150,7 @@ const CSS = `
 	overflow-y: auto; overscroll-behavior: contain; border-radius: 4px; background: #fff;
 	box-shadow: 0 1px 4px rgba(0,0,0,.25); z-index: 1; }
 .mg-tip[hidden] { display: none; }
-.mg-tip a { flex: none; height: ${TIP_H}px; line-height: ${TIP_H}px; padding: 0 6px; color: #2563eb; font-size: 12px;
+.mg-tip a { flex: none; height: ${TIP_H}px; line-height: ${TIP_H}px; padding: 0 6px; color: #2563eb; font-size: 13px;
 	white-space: nowrap; text-decoration: none; max-width: 180px; overflow: hidden; text-overflow: ellipsis;
 	-webkit-tap-highlight-color: transparent; }
 .mg-tip a + a { border-top: 1px solid #eef0f1; }
@@ -465,8 +466,13 @@ function showPicture(container, url, spots, pinH, names) {
 	container.replaceChildren(stage);
 	container.classList.add('mg');
 	const isSpot = t => t.classList?.contains('mg-spot');
-	// Every pin under a point, the one drawn on top first: in a cluster a tap or the pointer finds them all.
+	// Every pin under the pointer, or within a finger's reach of a tap (nearest first), the one drawn on top (last) first:
+	// in a cluster they're all listed.
 	const namesAt = (x, y) => [...new Set(document.elementsFromPoint(x, y).filter(e => isSpot(e) && stage.contains(e)).map(e => e.dataset.name))];
+	const spotsNear = (x, y) => els.map((el, i) => {
+		const r = el.getBoundingClientRect();
+		return { el, i, d: Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)) };
+	}).filter(s => s.d <= TOUCH_REACH).sort((a, b) => a.d - b.d || b.i - a.i).map(s => s.el);   // under the finger first
 	const showTip = (el, names) => {
 		tip.replaceChildren(...names.map(name => {
 			const a = document.createElement('a');
@@ -493,8 +499,13 @@ function showPicture(container, url, spots, pinH, names) {
 	let hideTimer = null;
 	container.addEventListener('pointerover', e => {
 		if (e.pointerType !== 'mouse') return;
-		if (isSpot(e.target)) { clearTimeout(hideTimer); showTip(e.target, namesAt(e.clientX, e.clientY)); }
-		else if (tip.contains(e.target)) clearTimeout(hideTimer);
+		if (isSpot(e.target)) {
+			clearTimeout(hideTimer);
+			const names = namesAt(e.clientX, e.clientY), shown = tip.hidden ? [] : tip.dataset.key.split('\n');
+			// on its way to the list the pointer crosses the cluster's other pins: the list stays put
+			if (names.every(n => shown.includes(n))) return;
+			showTip(e.target, names);
+		} else if (tip.contains(e.target)) clearTimeout(hideTimer);
 	});
 	container.addEventListener('pointerout', e => {
 		if (e.pointerType !== 'mouse' || !(isSpot(e.target) || tip.contains(e.target))) return;
@@ -514,10 +525,11 @@ function showPicture(container, url, spots, pinH, names) {
 			if (isSpot(e.target)) openPlace(e.target.dataset.name);
 			return;
 		}
-		if (!isSpot(e.target)) { tip.hidden = true; return; }
-		const names = namesAt(e.clientX, e.clientY);
+		const near = spotsNear(e.clientX, e.clientY);
+		if (!near.length) { tip.hidden = true; return; }
+		const names = [...new Set(near.map(el => el.dataset.name))];
 		if (!tip.hidden && tip.dataset.key === names.join('\n')) tip.hidden = true;   // the same tap again closes it
-		else showTip(e.target, names);
+		else showTip(near[0], names);
 	});
 }
 
