@@ -141,7 +141,7 @@ const CSS = `
 	background: #fff; color: #2563eb; font-size: 12px; line-height: ${TIP_H}px; white-space: nowrap; text-decoration: none;
 	max-width: 180px; overflow: hidden; text-overflow: ellipsis;
 	box-shadow: 0 1px 4px rgba(0,0,0,.25); z-index: 1; -webkit-tap-highlight-color: transparent; }
-.mg-tip::after { content: ' →'; }
+.mg-tip::after { content: ' →'; content: ' →' / ''; }
 .mg-tip:hover { text-decoration: underline; }
 @media (pointer: coarse) {
 	.mg-tip { height: ${TIP_H_TOUCH}px; line-height: ${TIP_H_TOUCH}px; padding: 0 10px; font-size: 14px; max-width: 220px; }
@@ -442,8 +442,9 @@ function showPicture(container, url, spots, pinH, names) {
 	container.replaceChildren(stage);
 	container.classList.add('mg');
 	const showTip = el => {
-		tip.textContent = el.dataset.name;
+		tip.textContent = tip.dataset.name = el.dataset.name;
 		tip.href = placeLink(el.dataset.name);
+		tip.setAttribute('aria-label', `${el.dataset.name} on the map`);
 		tip.style.left = el.style.left;
 		tip.style.top = tipBelow(Number(el.dataset.top), tipH)
 			? `calc(${el.style.top} + 4px)`
@@ -456,21 +457,41 @@ function showPicture(container, url, spots, pinH, names) {
 	const isSpot = t => t.classList?.contains('mg-spot');
 	let pointer = 'mouse';
 	container.addEventListener('pointerdown', e => { pointer = e.pointerType; });
-	container.addEventListener('pointerover', e => { if (e.pointerType === 'mouse' && isSpot(e.target)) showTip(e.target); });
-	// the name stays while the mouse moves from the pin onto it
+	// With a mouse the name lingers a moment, so the pointer can cross the gap from the pin onto it.
+	let hideTimer = null;
+	container.addEventListener('pointerover', e => {
+		if (e.pointerType !== 'mouse') return;
+		if (isSpot(e.target)) { clearTimeout(hideTimer); showTip(e.target); }
+		else if (e.target === tip) clearTimeout(hideTimer);
+	});
 	container.addEventListener('pointerout', e => {
-		if (e.pointerType === 'mouse' && (isSpot(e.target) || e.target === tip) && e.relatedTarget !== tip && !isSpot(e.relatedTarget ?? {})) tip.hidden = true;
+		if (e.pointerType !== 'mouse' || !(isSpot(e.target) || e.target === tip)) return;
+		clearTimeout(hideTimer);
+		hideTimer = setTimeout(() => { tip.hidden = true; }, 200);
 	});
 	container.addEventListener('click', e => {
-		if (e.target === tip) return;   // the link opens the place on the map
+		if (e.target === tip) {   // the link; a modified click (a new tab) is left to the browser
+			if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+			e.preventDefault();
+			openPlace(tip.dataset.name);
+			return;
+		}
 		if (pointer === 'mouse') {
-			if (isSpot(e.target)) location.href = placeLink(e.target.dataset.name);
+			if (isSpot(e.target)) openPlace(e.target.dataset.name);
 			return;
 		}
 		if (!isSpot(e.target)) { tip.hidden = true; return; }
 		if (!tip.hidden && tip.textContent === e.target.dataset.name) tip.hidden = true;
 		else showTip(e.target);
 	});
+}
+
+// The place on the map: in this tab, or, while a show is playing here, in one other tab kept for the map, so the show
+// plays on.
+function openPlace(name) {
+	const url = placeLink(name);
+	if ([...document.querySelectorAll('audio')].some(a => !a.paused)) window.open(url, 'roe-map');
+	else location.href = url;
 }
 
 function loadLeaflet() {
