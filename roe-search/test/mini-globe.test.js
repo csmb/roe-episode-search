@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { R, K, MIN_DIST, kmToDir, northUpPose, centreKm, chooseDist, onGlobe, isBlank, tipBelow, listNames, planetMinDist, alphaShare, tipShift, drawOrder, placeLink } from '../src/mini-globe.js';
+import { R, K, MIN_DIST, kmToDir, northUpPose, centreKm, chooseDist, onGlobe, isBlank, tipBelow, listNames, planetMinDist, alphaShare, tipShift, drawOrder, placeLink, altText } from '../src/mini-globe.js';
 
 const close = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -105,4 +105,12 @@ test('spots go in the order the globe draws their pins: north first, so a southe
 test("a pin's name links to the place on the map", () => {
 	assert.equal(placeLink('Dolores Park'), '/map?place=Dolores%20Park');
 	assert.equal(placeLink("Fisherman's Wharf & Pier 39"), "/map?place=Fisherman's%20Wharf%20%26%20Pier%2039");
+});
+
+test("the picture's description counts the pins it shows, then names them, as the caption does", () => {
+	assert.equal(altText(['Dolores Park']), 'Globe of San Francisco with a pin for Dolores Park');
+	assert.equal(altText(['A', 'B', 'C']), 'Globe of San Francisco with 3 pins: A, B and C');
+	const twelve = Array.from({ length: 12 }, (_, i) => `P${i + 1}`);
+	assert.equal(altText(twelve), 'Globe of San Francisco with 12 pins: P1, P2, P3, P4, P5, P6, P7, P8, P9, P10 and 2 more');
+	assert.equal(altText([]), 'Globe of San Francisco');
 });

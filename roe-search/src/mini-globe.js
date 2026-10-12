@@ -96,6 +96,13 @@ export function drawOrder(spots) {
 	return spots.slice().sort((a, b) => b.km[1] - a.km[1]);
 }
 
+// The picture's description: the pins it shows, counted first, as the caption under it does.
+export function altText(names) {
+	if (!names.length) return 'Globe of San Francisco';
+	if (names.length === 1) return `Globe of San Francisco with a pin for ${names[0]}`;
+	return `Globe of San Francisco with ${names.length} pins: ${listNames(names)}`;
+}
+
 // Where a pin's name leads: the place on /map, with its card of every episode that mentions it.
 export function placeLink(name) {
 	return '/map?place=' + encodeURIComponent(name);
@@ -119,7 +126,7 @@ const SETTLE_FRAMES = 1;       // frames drawn before the one copied (20 look th
 const MAX_SCALE = 1.2;          // how far past the whole-planet view a busy show may stand so its pins fit
 const OVERLAY_MASK = 1 << 1;   // the globe's OVERLAY layer, drawn last in a frame (test/globe-copy.test.js)
 const FIT_MARGIN = 4;          // px kept clear around the pins
-const TIP_H = 22;              // px, a name tip's height with a mouse …
+const TIP_H = 22;              // px, one name's height in the list with a mouse …
 const TIP_H_TOUCH = 32;        // … and on a touch screen, where it's tapped
 const NEAR_DIST = 14;          // the load check's close view (ground fills the card) …
 const LIVE_GAP = 0.15;         // … and how much more of it must be drawn on than of the far view
@@ -137,12 +144,17 @@ const CSS = `
 .mg-in { animation: mg-in .3s ease-out; }
 @keyframes mg-in { from { opacity: 0; } }
 .mg-spot { position: absolute; transform: translate(-50%, -100%); cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.mg-tip { position: absolute; transform: translateX(-50%); height: ${TIP_H}px; padding: 0 6px; border-radius: 4px;
-	background: #fff; color: #2563eb; font-size: 12px; line-height: ${TIP_H}px; white-space: nowrap; text-decoration: none;
-	max-width: 180px; overflow: hidden; text-overflow: ellipsis;
-	box-shadow: 0 1px 4px rgba(0,0,0,.25); z-index: 1; -webkit-tap-highlight-color: transparent; }
-.mg-tip::after { content: ' →'; content: ' →' / ''; }
-.mg-tip:hover { text-decoration: underline; }
+/* The names of the pins under a tap or the pointer, each a link to the place on the map; a long list scrolls. */
+.mg-tip { position: absolute; transform: translateX(-50%); display: flex; flex-direction: column; max-height: 150px;
+	overflow-y: auto; overscroll-behavior: contain; border-radius: 4px; background: #fff;
+	box-shadow: 0 1px 4px rgba(0,0,0,.25); z-index: 1; }
+.mg-tip[hidden] { display: none; }
+.mg-tip a { flex: none; height: ${TIP_H}px; line-height: ${TIP_H}px; padding: 0 6px; color: #2563eb; font-size: 12px;
+	white-space: nowrap; text-decoration: none; max-width: 180px; overflow: hidden; text-overflow: ellipsis;
+	-webkit-tap-highlight-color: transparent; }
+.mg-tip a + a { border-top: 1px solid #eef0f1; }
+.mg-tip a::after { content: ' →'; content: ' →' / ''; }
+.mg-tip a:is(:hover, :focus-visible) { text-decoration: underline; }
 .map-places-label a.mg-place { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 .map-places-label a.mg-place:is(:hover, :focus-visible) { color: #2563eb; }
 /* /episodes cuts its caption at three lines; a link with keyboard focus opens it up, so neither the link nor its
@@ -150,7 +162,7 @@ const CSS = `
 .map-places-label:has(a.mg-place:focus-visible) { height: auto; min-height: 4.5em; overflow: visible; -webkit-line-clamp: unset; line-clamp: none; }
 @media (pointer: coarse) { .map-places-label a.mg-place { padding-block: 3px; } }
 @media (pointer: coarse) {
-	.mg-tip { height: ${TIP_H_TOUCH}px; line-height: ${TIP_H_TOUCH}px; padding: 0 10px; font-size: 14px; max-width: 220px; }
+	.mg-tip a { height: ${TIP_H_TOUCH}px; line-height: ${TIP_H_TOUCH}px; padding: 0 10px; font-size: 14px; max-width: 220px; }
 }
 `;
 
@@ -405,7 +417,13 @@ async function drawPicture(g, { container, places }) {
 	};
 	pose(chooseDist(fits, planetMinDist(cam.fov, w, h), homeDist * MAX_SCALE));
 	const pinH = g.pinPx() * PIN_SIZE;
-	const spots = drawOrder(pts.flatMap((p, i) => facing(anchors[i]) ? [{ name: p.name, km: p.km, at: screen(anchors[i]) }] : []));
+	// the pins the picture shows: in front of the planet and inside the frame
+	const seen = pts.flatMap((p, i) => {
+		if (!facing(anchors[i])) return [];
+		const at = screen(anchors[i]);
+		return at[0] >= 0 && at[0] <= w && at[1] >= 0 && at[1] <= h ? [{ name: p.name, km: p.km, at }] : [];
+	});
+	const spots = drawOrder(seen);
 	let canvas = null;
 	for (let tries = 0; tries < 2 && !canvas; tries++) {
 		let c;
@@ -415,7 +433,7 @@ async function drawPicture(g, { container, places }) {
 	if (!canvas) throw new Error('the picture came out blank');
 	const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
 	if (!blob) throw new Error("the picture couldn't be encoded");
-	showPicture(container, URL.createObjectURL(blob), spots, pinH, pts.map(p => p.name));
+	showPicture(container, URL.createObjectURL(blob), spots, pinH, seen.map(p => p.name));
 	return true;
 }
 
@@ -425,7 +443,7 @@ function showPicture(container, url, spots, pinH, names) {
 	const [w, h] = size;
 	const img = new Image();
 	img.className = 'mg-pic' + (matchMedia('(prefers-reduced-motion: reduce)').matches ? '' : ' mg-in');
-	img.alt = 'Globe of San Francisco with ' + (names.length === 1 ? 'a pin for ' : 'pins for ') + listNames(names);
+	img.alt = altText(names);
 	img.src = url;
 	const spotW = Math.max(24, pinH * 0.75), spotH = Math.max(24, pinH);
 	const els = spots.map(s => {
@@ -437,58 +455,69 @@ function showPicture(container, url, spots, pinH, names) {
 		el.style.cssText = `left:${s.at[0] / w * 100}%;top:${s.at[1] / h * 100}%;width:${spotW}px;height:${spotH}px`;
 		return el;
 	});
-	const tip = document.createElement('a');
+	const tip = document.createElement('div');
 	tip.className = 'mg-tip';
 	tip.hidden = true;
-	const tipH = matchMedia('(pointer: coarse)').matches ? TIP_H_TOUCH : TIP_H;
 	const stage = document.createElement('div');
 	stage.className = 'mg-stage';
 	stage.style.setProperty('--ar', String(w / h));
 	stage.append(img, ...els, tip);
 	container.replaceChildren(stage);
 	container.classList.add('mg');
-	const showTip = el => {
-		tip.textContent = tip.dataset.name = el.dataset.name;
-		tip.href = placeLink(el.dataset.name);
-		tip.setAttribute('aria-label', `${el.dataset.name} on the map`);
+	const isSpot = t => t.classList?.contains('mg-spot');
+	// Every pin under a point, the one drawn on top first: in a cluster a tap or the pointer finds them all.
+	const namesAt = (x, y) => [...new Set(document.elementsFromPoint(x, y).filter(e => isSpot(e) && stage.contains(e)).map(e => e.dataset.name))];
+	const showTip = (el, names) => {
+		tip.replaceChildren(...names.map(name => {
+			const a = document.createElement('a');
+			a.href = placeLink(name);
+			a.textContent = a.dataset.name = name;
+			a.setAttribute('aria-label', `${name} on the map`);
+			return a;
+		}));
+		tip.dataset.key = names.join('\n');
 		tip.style.left = el.style.left;
-		tip.style.top = tipBelow(Number(el.dataset.top), tipH)
-			? `calc(${el.style.top} + 4px)`
-			: `calc(${el.style.top} - ${spotH + tipH + 4}px)`;
 		tip.style.translate = '';
 		tip.hidden = false;
+		tip.scrollTop = 0;
+		const th = tip.offsetHeight;
+		tip.style.top = tipBelow(Number(el.dataset.top), th)
+			? `calc(${el.style.top} + 4px)`
+			: `calc(${el.style.top} - ${spotH + th + 4}px)`;
 		const c = container.getBoundingClientRect(), t = tip.getBoundingClientRect();
-		tip.style.translate = `${tipShift(c.left, c.right, t.left, t.right)}px 0`;
+		tip.style.translate = `${tipShift(c.left, c.right, t.left, t.right)}px ${tipShift(c.top, c.bottom, t.top, t.bottom)}px`;
 	};
-	const isSpot = t => t.classList?.contains('mg-spot');
 	let pointer = 'mouse';
 	container.addEventListener('pointerdown', e => { pointer = e.pointerType; });
 	// With a mouse the name lingers a moment, so the pointer can cross the gap from the pin onto it.
 	let hideTimer = null;
 	container.addEventListener('pointerover', e => {
 		if (e.pointerType !== 'mouse') return;
-		if (isSpot(e.target)) { clearTimeout(hideTimer); showTip(e.target); }
-		else if (e.target === tip) clearTimeout(hideTimer);
+		if (isSpot(e.target)) { clearTimeout(hideTimer); showTip(e.target, namesAt(e.clientX, e.clientY)); }
+		else if (tip.contains(e.target)) clearTimeout(hideTimer);
 	});
 	container.addEventListener('pointerout', e => {
-		if (e.pointerType !== 'mouse' || !(isSpot(e.target) || e.target === tip)) return;
+		if (e.pointerType !== 'mouse' || !(isSpot(e.target) || tip.contains(e.target))) return;
 		clearTimeout(hideTimer);
 		hideTimer = setTimeout(() => { tip.hidden = true; }, 200);
 	});
 	container.addEventListener('click', e => {
-		if (e.target === tip) {   // the link; a modified click (a new tab) is left to the browser
+		const link = e.target.closest?.('.mg-tip a');
+		if (link) {   // a name; a modified click (a new tab) is left to the browser
 			if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
 			e.preventDefault();
-			openPlace(tip.dataset.name);
+			openPlace(link.dataset.name);
 			return;
 		}
+		if (tip.contains(e.target)) return;   // the list itself, between or beside its names
 		if (pointer === 'mouse') {
 			if (isSpot(e.target)) openPlace(e.target.dataset.name);
 			return;
 		}
 		if (!isSpot(e.target)) { tip.hidden = true; return; }
-		if (!tip.hidden && tip.textContent === e.target.dataset.name) tip.hidden = true;
-		else showTip(e.target);
+		const names = namesAt(e.clientX, e.clientY);
+		if (!tip.hidden && tip.dataset.key === names.join('\n')) tip.hidden = true;   // the same tap again closes it
+		else showTip(e.target, names);
 	});
 }
 
