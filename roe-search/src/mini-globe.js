@@ -143,6 +143,8 @@ const CSS = `
 	box-shadow: 0 1px 4px rgba(0,0,0,.25); z-index: 1; -webkit-tap-highlight-color: transparent; }
 .mg-tip::after { content: ' →'; content: ' →' / ''; }
 .mg-tip:hover { text-decoration: underline; }
+.map-places-label a.mg-place { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.map-places-label a.mg-place:hover { color: #2563eb; }
 @media (pointer: coarse) {
 	.mg-tip { height: ${TIP_H_TOUCH}px; line-height: ${TIP_H_TOUCH}px; padding: 0 10px; font-size: 14px; max-width: 220px; }
 }
@@ -538,5 +540,13 @@ if (typeof window !== 'undefined') {
 	const style = document.createElement('style');
 	style.textContent = CSS;
 	document.head.append(style);
-	window.MiniGlobe = { show };
+	window.MiniGlobe = { show, placeLink };
+	// The place names under the maps (the pages' captions, links built with placeLink) open the map the way the pins
+	// do: in the map's own tab while a show plays here.
+	document.addEventListener('click', e => {
+		const a = e.target.closest?.('a.mg-place');
+		if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+		e.preventDefault();
+		openPlace(a.dataset.place);
+	});
 }
