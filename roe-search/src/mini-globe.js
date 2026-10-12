@@ -144,7 +144,11 @@ const CSS = `
 .mg-tip::after { content: ' →'; content: ' →' / ''; }
 .mg-tip:hover { text-decoration: underline; }
 .map-places-label a.mg-place { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
-.map-places-label a.mg-place:hover { color: #2563eb; }
+.map-places-label a.mg-place:is(:hover, :focus-visible) { color: #2563eb; }
+/* /episodes cuts its caption at three lines; a link with keyboard focus opens it up, so neither the link nor its
+   focus ring is cut off. */
+.map-places-label:has(a.mg-place:focus-visible) { height: auto; min-height: 4.5em; overflow: visible; -webkit-line-clamp: unset; line-clamp: none; }
+@media (pointer: coarse) { .map-places-label a.mg-place { padding-block: 3px; } }
 @media (pointer: coarse) {
 	.mg-tip { height: ${TIP_H_TOUCH}px; line-height: ${TIP_H_TOUCH}px; padding: 0 10px; font-size: 14px; max-width: 220px; }
 }
