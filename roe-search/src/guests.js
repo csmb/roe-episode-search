@@ -1,6 +1,8 @@
 // The guest lists the API sends with each episode, from episode_guests rows (episode_id, guest_name,
 // at_interview): every guest, and the ones in the interview, which "Skip to interview" names when there
 // are any (a show with an early and a late guest marks the early ones; most shows mark none).
+// The queries sort the interview guests first, then the order the guests were added (rowid), so every page
+// lists a show's guests the same way and the button's names lead its guest line.
 
 export const NO_GUESTS = Object.freeze({ guests: [], interview_guests: [] });
 

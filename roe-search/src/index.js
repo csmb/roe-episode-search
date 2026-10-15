@@ -656,7 +656,7 @@ async function handleEpisodes(env, request) {
 				  ON pc.episode_id = e.id
 				ORDER BY e.id
 			`).all(),
-			env.DB.prepare('SELECT episode_id, guest_name, at_interview FROM episode_guests').all(),
+			env.DB.prepare('SELECT episode_id, guest_name, at_interview FROM episode_guests ORDER BY at_interview DESC, rowid').all(),
 		]);
 
 		const lists = guestLists(guestRows);
@@ -783,7 +783,7 @@ async function handleEpisodeById(episodeId, env, request) {
 				'SELECT id, title, duration_ms, summary, guest_start_ms FROM episodes WHERE id = ?1'
 			).bind(episodeId).all(),
 			env.DB.prepare(
-				'SELECT episode_id, guest_name, at_interview FROM episode_guests WHERE episode_id = ?1'
+				'SELECT episode_id, guest_name, at_interview FROM episode_guests WHERE episode_id = ?1 ORDER BY at_interview DESC, rowid'
 			).bind(episodeId).all(),
 		]);
 
@@ -866,7 +866,7 @@ async function handleOnThisDay(url, env, request) {
 		if (ids.length > 0) {
 			const placeholders = ids.map(() => '?').join(',');
 			const { results: guestRows } = await env.DB.prepare(
-				`SELECT episode_id, guest_name, at_interview FROM episode_guests WHERE episode_id IN (${placeholders})`
+				`SELECT episode_id, guest_name, at_interview FROM episode_guests WHERE episode_id IN (${placeholders}) ORDER BY at_interview DESC, rowid`
 			).bind(...ids).all();
 			lists = guestLists(guestRows);
 		}
