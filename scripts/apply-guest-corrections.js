@@ -87,7 +87,7 @@ function main() {
 	for (const [oldName, newName] of Object.entries(renames)) {
 		const count = countRows(oldName, isLocal);
 
-		const insertSQL = `INSERT OR IGNORE INTO episode_guests SELECT episode_id, '${escapeSQL(newName)}' FROM episode_guests WHERE guest_name = '${escapeSQL(oldName)}'`;
+		const insertSQL = `INSERT OR IGNORE INTO episode_guests (episode_id, guest_name, at_interview) SELECT episode_id, '${escapeSQL(newName)}', at_interview FROM episode_guests WHERE guest_name = '${escapeSQL(oldName)}'`;
 		const deleteSQL = `DELETE FROM episode_guests WHERE guest_name = '${escapeSQL(oldName)}'`;
 
 		if (apply) {

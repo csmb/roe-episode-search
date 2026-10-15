@@ -377,6 +377,12 @@ function formatDate(dateStr) {
 // Filtered out before display until the data is curated via /admin. The list
 // mirrors HOST_NAMES in roe-pipeline/src/hosts.js (pages can't import it).
 const HOST_NAMES = new Set(['Sequoia', 'Papa Sequoia', 'The Early Bird', 'Early Bird', 'Christopher', 'Christopher Bunting']);
+// The guests "Skip to interview" names: the ones marked as in the interview (a show with an early and a
+// late guest), else every guest.
+function interviewGuests(ep) {
+	const marked = displayGuests(ep.interview_guests);
+	return marked.length > 0 ? marked : displayGuests(ep.guests);
+}
 function displayGuests(guests) {
 	if (!guests) return [];
 	return guests.filter(g => !HOST_NAMES.has(g));
@@ -437,7 +443,7 @@ async function loadEpisodes() {
 			html += '<button class="ep-btn ep-play-btn" data-audio="/audio/' + encodeURIComponent(ep.id) + '.m4a" data-title="' + escapeAttr(ep.title) + '" data-start="0">&#9654; Play</button>';
 			html += '<button class="ep-btn ep-skip-btn" data-audio="/audio/' + encodeURIComponent(ep.id) + '.m4a" data-title="' + escapeAttr(ep.title) + '" data-start="250">&#9193; Skip intro</button>';
 			if (ep.guest_start_ms && guestList.length > 0) {
-				html += '<button class="ep-btn ep-skip-btn" data-audio="/audio/' + encodeURIComponent(ep.id) + '.m4a" data-title="' + escapeAttr(ep.title) + '" data-start="' + Math.floor(ep.guest_start_ms / 1000) + '">&#127908; Skip to interview with ' + escapeHtml(formatGuestLabel(guestList)) + '</button>';
+				html += '<button class="ep-btn ep-skip-btn" data-audio="/audio/' + encodeURIComponent(ep.id) + '.m4a" data-title="' + escapeAttr(ep.title) + '" data-start="' + Math.floor(ep.guest_start_ms / 1000) + '">&#127908; Skip to interview with ' + escapeHtml(formatGuestLabel(interviewGuests(ep))) + '</button>';
 			}
 			html += '<button class="ep-btn ep-share-btn" data-id="' + escapeAttr(ep.id) + '">&#128279; Link</button>';
 			html += '</div>';

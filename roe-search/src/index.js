@@ -10,6 +10,7 @@ import FUSE_JS from './vendor/fuse-7.0.0.min.js';
 import MINI_GLOBE_JS from './mini-globe.js';
 import { HOST_NAMES } from '../../roe-pipeline/src/hosts.js';
 import { decodePathPart, ifRangeMatches, parseRange, rangeBounds, rateLimitKey } from './http.js';
+import { guestLists, NO_GUESTS } from './guests.js';
 
 // ── Rate limiting ─────────────────────────────────────────────────────
 // Per-IP budgets, counted by Cloudflare's rate-limiting bindings ("ratelimits"
@@ -655,18 +656,13 @@ async function handleEpisodes(env, request) {
 				  ON pc.episode_id = e.id
 				ORDER BY e.id
 			`).all(),
-			env.DB.prepare('SELECT episode_id, guest_name FROM episode_guests').all(),
+			env.DB.prepare('SELECT episode_id, guest_name, at_interview FROM episode_guests').all(),
 		]);
 
-		const guestsByEp = new Map();
-		for (const row of guestRows) {
-			if (!guestsByEp.has(row.episode_id)) guestsByEp.set(row.episode_id, []);
-			guestsByEp.get(row.episode_id).push(row.guest_name);
-		}
-
+		const lists = guestLists(guestRows);
 		const enriched = episodes.map(ep => ({
 			...ep,
-			guests: guestsByEp.get(ep.id) || [],
+			...(lists.get(ep.id) ?? NO_GUESTS),
 		}));
 
 		return json({ episodes: enriched }, 200, request);
@@ -787,7 +783,7 @@ async function handleEpisodeById(episodeId, env, request) {
 				'SELECT id, title, duration_ms, summary, guest_start_ms FROM episodes WHERE id = ?1'
 			).bind(episodeId).all(),
 			env.DB.prepare(
-				'SELECT guest_name FROM episode_guests WHERE episode_id = ?1'
+				'SELECT episode_id, guest_name, at_interview FROM episode_guests WHERE episode_id = ?1'
 			).bind(episodeId).all(),
 		]);
 
@@ -804,7 +800,7 @@ async function handleEpisodeById(episodeId, env, request) {
 				summary: ep.summary,
 				audio_file: `/audio/${ep.id}.m4a`,
 				guest_start_ms: ep.guest_start_ms,
-				guests: guestRows.map(r => r.guest_name),
+				...(guestLists(guestRows).get(ep.id) ?? NO_GUESTS),
 			},
 		}, 200, request);
 	} catch (err) {
@@ -866,16 +862,13 @@ async function handleOnThisDay(url, env, request) {
 			.all();
 
 		const ids = results.map(r => r.id);
-		const guestsByEp = new Map();
+		let lists = new Map();
 		if (ids.length > 0) {
 			const placeholders = ids.map(() => '?').join(',');
 			const { results: guestRows } = await env.DB.prepare(
-				`SELECT episode_id, guest_name FROM episode_guests WHERE episode_id IN (${placeholders})`
+				`SELECT episode_id, guest_name, at_interview FROM episode_guests WHERE episode_id IN (${placeholders})`
 			).bind(...ids).all();
-			for (const row of guestRows) {
-				if (!guestsByEp.has(row.episode_id)) guestsByEp.set(row.episode_id, []);
-				guestsByEp.get(row.episode_id).push(row.guest_name);
-			}
+			lists = guestLists(guestRows);
 		}
 
 		return json({
@@ -888,7 +881,7 @@ async function handleOnThisDay(url, env, request) {
 				duration_ms: ep.duration_ms,
 				summary: ep.summary,
 				guest_start_ms: ep.guest_start_ms,
-				guests: guestsByEp.get(ep.id) || [],
+				...(lists.get(ep.id) ?? NO_GUESTS),
 				audio_file: `/audio/${ep.id}.m4a`,
 			})),
 		}, 200, request);
@@ -1043,7 +1036,7 @@ async function handleAdminApi(url, env, request) {
 			// already lists both spellings keeps one row; an UPDATE would hit the
 			// (episode_id, guest_name) key there and fail the whole rename.
 			await env.DB.batch([
-				env.DB.prepare('INSERT OR IGNORE INTO episode_guests (episode_id, guest_name) SELECT episode_id, ?1 FROM episode_guests WHERE guest_name = ?2')
+				env.DB.prepare('INSERT OR IGNORE INTO episode_guests (episode_id, guest_name, at_interview) SELECT episode_id, ?1, at_interview FROM episode_guests WHERE guest_name = ?2')
 					.bind(new_name, old_name),
 				env.DB.prepare('DELETE FROM episode_guests WHERE guest_name = ?1').bind(old_name),
 			]);

@@ -614,7 +614,7 @@ async function loadClip(episodeId, startMs) {
 			html += '<button class="ep-btn ep-play-btn" data-audio="' + escapeHtml(ep.audio_file) + '" data-title="' + escapeHtml(ep.title) + '" data-start="0">&#9654; ' + (startMs > 0 ? 'Play from start' : 'Play') + '</button>';
 			html += '<button class="ep-btn ep-skip-btn" data-audio="' + escapeHtml(ep.audio_file) + '" data-title="' + escapeHtml(ep.title) + '" data-start="250000">&#9193; Skip intro</button>';
 			if (ep.guest_start_ms && clipGuests.length > 0) {
-				html += '<button class="ep-btn ep-guest-btn" data-audio="' + escapeHtml(ep.audio_file) + '" data-title="' + escapeHtml(ep.title) + '" data-start="' + ep.guest_start_ms + '">&#127908; Skip to interview with ' + escapeHtml(formatGuestLabel(clipGuests)) + '</button>';
+				html += '<button class="ep-btn ep-guest-btn" data-audio="' + escapeHtml(ep.audio_file) + '" data-title="' + escapeHtml(ep.title) + '" data-start="' + ep.guest_start_ms + '">&#127908; Skip to interview with ' + escapeHtml(formatGuestLabel(interviewGuests(ep))) + '</button>';
 			}
 		}
 		html += '</div>';
@@ -683,7 +683,7 @@ async function loadOnThisDay() {
 				html += '<button class="ep-btn ep-play-btn" data-audio="' + escapeHtml(ep.audio_file) + '" data-title="' + escapeHtml(ep.title) + '" data-start="0">&#9654; Play</button>';
 				html += '<button class="ep-btn ep-skip-btn" data-audio="' + escapeHtml(ep.audio_file) + '" data-title="' + escapeHtml(ep.title) + '" data-start="250000">&#9193; Skip intro</button>';
 				if (ep.guest_start_ms && otdGuests.length > 0) {
-					html += '<button class="ep-btn ep-guest-btn" data-audio="' + escapeHtml(ep.audio_file) + '" data-title="' + escapeHtml(ep.title) + '" data-start="' + ep.guest_start_ms + '">&#127908; Skip to interview with ' + escapeHtml(formatGuestLabel(otdGuests)) + '</button>';
+					html += '<button class="ep-btn ep-guest-btn" data-audio="' + escapeHtml(ep.audio_file) + '" data-title="' + escapeHtml(ep.title) + '" data-start="' + ep.guest_start_ms + '">&#127908; Skip to interview with ' + escapeHtml(formatGuestLabel(interviewGuests(ep))) + '</button>';
 				}
 			}
 			html += '</div>';
@@ -722,6 +722,12 @@ function formatDate(dateStr) {
 // Filtered out before display until the data is curated via /admin. The list
 // mirrors HOST_NAMES in roe-pipeline/src/hosts.js (pages can't import it).
 const HOST_NAMES = new Set(['Sequoia', 'Papa Sequoia', 'The Early Bird', 'Early Bird', 'Christopher', 'Christopher Bunting']);
+// The guests "Skip to interview" names: the ones marked as in the interview (a show with an early and a
+// late guest), else every guest.
+function interviewGuests(ep) {
+	const marked = displayGuests(ep.interview_guests);
+	return marked.length > 0 ? marked : displayGuests(ep.guests);
+}
 function displayGuests(guests) {
 	if (!guests) return [];
 	return guests.filter(g => !HOST_NAMES.has(g));

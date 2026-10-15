@@ -138,7 +138,7 @@ const list = await check('/api/episodes', '/api/episodes', (res, body) => {
 	if (res.status !== 200) return `status ${res.status}`;
 	const eps = body?.episodes;
 	if (!Array.isArray(eps) || eps.length < 500) return `only ${eps?.length ?? 0} episodes`;
-	for (const f of ['id', 'title', 'duration_ms', 'guest_start_ms', 'guests', 'place_count']) {
+	for (const f of ['id', 'title', 'duration_ms', 'guest_start_ms', 'guests', 'interview_guests', 'place_count']) {
 		if (!(f in eps[0])) return `episodes lack "${f}"`;
 	}
 	return null;
