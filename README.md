@@ -368,9 +368,11 @@ A run writes nothing: read the `.md` beside the `.json` (titles naming a host, o
 are listed), edit the `.json` if you like, then `--apply … --yes`: a backup in `transcripts/.backups/<date>-chapters/`
 (`restore.sql`), one import that sets `chapters` only where it and the transcript are still the ones read, then a
 read-back. A replaced transcript clears its chapters (`seedSQL`, the Worker's seed, `merge-episode.js`); the repair
-leaves them empty, so run `--all` after a repair. The cards send only `chapter_count` with the lists; a card's
+leaves them empty, so run `--all` after a repair, once `fill-interview-times.js` has set the interview times (the
+interview chapter lands on `guest_start_ms`). The cards send only `chapter_count` with the lists; a card's
 chapters come from `/api/episode/:id` when its toggle first opens (`roe-search/src/chapters.js`, served at
-`/chapters.js`).
+`/chapters.js`). The column has to be on production D1 before any of this, the scripts included
+(`scripts/archive/migrations/2026-10-18-episode-chapters.sql`): `seedSQL`, `merge-episode.js` and the Workers all write it.
 
 Cost: each show is ~30,000 tokens in and ~600 out, about half a cent with GPT-4o-mini; the archive (546 shows on
 2026-10-18) about $3. `--max-cost` defaults to $0, so a run without it shows the plan and asks nothing.

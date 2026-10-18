@@ -235,7 +235,7 @@ async function merge({ canonical, source, mp3, m4aPath, audioMs, sourceData, can
 	runSQL(`UPDATE episodes SET audio_file = '${escapeSQL(`${R2_PUBLIC_URL}/${r2Key}`)}', duration_ms = ${audioMs} WHERE id = '${id}'`, target);
 
 	// ── Step 7: Embeddings (and the summary, if it's made again) ─────────
-	console.log('\n=== Step 7/7: Regenerate embeddings' + (remake ? ' + title/summary/guests + interview time' : '') + ' ===');
+	console.log('\n=== Step 7/7: Regenerate embeddings' + (remake ? ' + title/summary/guests + interview time' : '') + ' + chapters ===');
 	if (local) {
 		console.log('  --local: skipped (Vectorize and OpenAI have no local copy)');
 	} else {
