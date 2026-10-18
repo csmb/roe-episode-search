@@ -138,7 +138,7 @@ const list = await check('/api/episodes', '/api/episodes', (res, body) => {
 	if (res.status !== 200) return `status ${res.status}`;
 	const eps = body?.episodes;
 	if (!Array.isArray(eps) || eps.length < 500) return `only ${eps?.length ?? 0} episodes`;
-	for (const f of ['id', 'title', 'duration_ms', 'guest_start_ms', 'guests', 'interview_guests', 'place_count']) {
+	for (const f of ['id', 'title', 'duration_ms', 'guest_start_ms', 'guests', 'interview_guests', 'place_count', 'chapter_count']) {
 		if (!(f in eps[0])) return `episodes lack "${f}"`;
 	}
 	return null;
@@ -148,6 +148,7 @@ if (latest) {
 	await check('/api/episode/{id}', `/api/episode/${latest}`, (res, body) => {
 		if (res.status !== 200) return `status ${res.status}`;
 		for (const f of ['title', 'audio_file', 'guests', 'guest_start_ms']) if (!(f in (body?.episode || {}))) return `episode lacks "${f}"`;
+		if (!Array.isArray(body.episode.chapters)) return 'episode has no chapters array';
 		return null;
 	});
 	await check('/api/episode/{id}/places', `/api/episode/${latest}/places`, (res, body) =>
@@ -170,7 +171,8 @@ const pacificToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_A
 await check('/api/on-this-day', '/api/on-this-day', (res, body) =>
 	res.status !== 200 ? `status ${res.status}`
 		: body?.date !== pacificToday ? `date ${body?.date}, expected today's Pacific date ${pacificToday}`
-		: !(body.episodes?.length >= 1) ? 'no episodes' : null);
+		: !(body.episodes?.length >= 1) ? 'no episodes'
+		: !('chapter_count' in body.episodes[0]) ? 'episodes lack "chapter_count"' : null);
 // No show has aired on January 2, so the section falls back to a nearby day with
 // one (12-31 since the only January 1 show, 2015's all-music one, came off the site).
 const NEAR_JAN_2 = ['12-29', '12-30', '12-31', '01-01', '01-03', '01-04', '01-05'];

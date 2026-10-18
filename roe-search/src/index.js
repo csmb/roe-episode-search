@@ -11,6 +11,7 @@ import MINI_GLOBE_JS from './mini-globe.js';
 import { HOST_NAMES } from '../../roe-pipeline/src/hosts.js';
 import { decodePathPart, ifRangeMatches, parseRange, rangeBounds, rateLimitKey } from './http.js';
 import { guestLists, NO_GUESTS } from './guests.js';
+import { parseChapters, chapterCount } from './chapter-list.js';
 
 // ── Rate limiting ─────────────────────────────────────────────────────
 // Per-IP budgets, counted by Cloudflare's rate-limiting bindings ("ratelimits"
@@ -650,6 +651,7 @@ async function handleEpisodes(env, request) {
 		const [{ results: episodes }, { results: guestRows }] = await Promise.all([
 			env.DB.prepare(`
 				SELECT e.id, e.title, e.duration_ms, e.published_at, e.summary, e.guest_start_ms,
+				       ${chapterCount('e.chapters')} AS chapter_count,
 				       COALESCE(pc.cnt, 0) AS place_count
 				FROM episodes e
 				LEFT JOIN (SELECT episode_id, COUNT(*) AS cnt FROM place_mentions GROUP BY episode_id) pc
@@ -780,7 +782,7 @@ async function handleEpisodeById(episodeId, env, request) {
 	try {
 		const [{ results }, { results: guestRows }] = await Promise.all([
 			env.DB.prepare(
-				'SELECT id, title, duration_ms, summary, guest_start_ms FROM episodes WHERE id = ?1'
+				'SELECT id, title, duration_ms, summary, guest_start_ms, chapters FROM episodes WHERE id = ?1'
 			).bind(episodeId).all(),
 			env.DB.prepare(
 				'SELECT episode_id, guest_name, at_interview FROM episode_guests WHERE episode_id = ?1 ORDER BY at_interview DESC, rowid'
@@ -792,6 +794,8 @@ async function handleEpisodeById(episodeId, env, request) {
 		}
 
 		const ep = results[0];
+		const { chapters, bad } = parseChapters(ep.chapters);
+		if (bad) console.error('/api/episode: stored chapters that do not read', { episodeId });
 		return json({
 			episode: {
 				id: ep.id,
@@ -800,6 +804,7 @@ async function handleEpisodeById(episodeId, env, request) {
 				summary: ep.summary,
 				audio_file: `/audio/${ep.id}.m4a`,
 				guest_start_ms: ep.guest_start_ms,
+				chapters,
 				...(guestLists(guestRows).get(ep.id) ?? NO_GUESTS),
 			},
 		}, 200, request);
@@ -853,7 +858,7 @@ async function handleOnThisDay(url, env, request) {
 				ORDER BY ABS(off), off
 				LIMIT 1
 			)
-			SELECT id, title, duration_ms, summary, guest_start_ms, SUBSTR(id, 21, 5) AS mmdd
+			SELECT id, title, duration_ms, summary, guest_start_ms, ${chapterCount('chapters')} AS chapter_count, SUBSTR(id, 21, 5) AS mmdd
 			FROM episodes
 			WHERE SUBSTR(id, 21, 5) = (SELECT mmdd FROM nearest)
 			ORDER BY id DESC
@@ -881,6 +886,7 @@ async function handleOnThisDay(url, env, request) {
 				duration_ms: ep.duration_ms,
 				summary: ep.summary,
 				guest_start_ms: ep.guest_start_ms,
+				chapter_count: ep.chapter_count,
 				...(lists.get(ep.id) ?? NO_GUESTS),
 				audio_file: `/audio/${ep.id}.m4a`,
 			})),
