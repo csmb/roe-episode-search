@@ -6,8 +6,9 @@
  * and scripts/generate-chapters.js store what composeChapters returns in
  * episodes.chapters, as JSON: [{"start_ms": 0, "title": "…"}, …].
  *
- * GPT reads the transcript in ~30-second blocks, each labelled with its time, and
- * answers with block times. cleanChapters snaps every answer to a block start (so a
+ * GPT reads the transcript in ~30-second blocks, each labelled with its time and
+ * grouped in 30-minute parts (without them, GPT-4o-mini divided a show's first hour
+ * well and lumped its second, 2026-10-18), and answers with block times. cleanChapters snaps every answer to a block start (so a
  * tap never lands mid-sentence), starts the first chapter at 0:00, puts the interview
  * chapter exactly where "Skip to interview" starts, and keeps chapters 2+ minutes apart.
  * Spec: docs/superpowers/specs/2026-10-18-episode-chapters-design.md
@@ -25,6 +26,8 @@ export const MAX_CHAPTERS = 20;
 export const MIN_GAP_MS = 2 * 60_000;
 export const INTERVIEW_SNAP_MS = 2 * 60_000;
 export const TITLE_MAX = 80;
+export const PART_MS = 30 * 60_000;
+export const MAX_TALK_MS = 20 * 60_000; // more talk than this in one chapter: ask once more
 // The fake OpenAI in test/helpers/fakes.js tells this request from the others by these words
 export const CHAPTERS_SYSTEM_START = 'You divide a Roll Over Easy show into chapters.';
 
@@ -81,7 +84,9 @@ export function chapterMessages({ episodeId, blocks, durationMs, guests = [], gu
     'Respond with a JSON object: {"chapters": [{"start": "12:35", "title": "Gratitude Tower on Market Street"}, ...]}, with 12 to 18 chapters in time order.',
     '- "start" is the label of the transcript block where the chapter begins, copied exactly ([12:35] gives "12:35"). The first chapter starts at "0:00".',
     '- Chapters are at least 2 minutes apart and together cover the whole show, to its end.',
-    '- "title" is 2 to 8 words, specific about who, what or where: "Gratitude Tower on Market Street", "Kat and Cyrus on Muni funding", "Weekend calendar". Never "Discussion", "Conversation", "Segment" or "Chapter 1".',
+    '- The transcript is marked in 30-minute parts. Give chapters in every part that has talk, more where there is more talk; a part that is mostly music may have one or none.',
+    '- "title" is 2 to 8 words, specific about who, what or where: "Gratitude Tower on Market Street", "Kat and Cyrus on Muni funding", "Weekend calendar". Never "Discussion", "Conversation", "Segment", "Update", "Final thoughts" or "Chapter 1".',
+    '- Titles are in sentence case: capitalize only the first word and names.',
     '- A song or a music break belongs to the chapter around it; never give a song its own chapter.',
     `- The hosts go by ${HOST_NAMES.join(', ')}. They are never guests; name a host in a title only when the chapter is about them.`,
     '',
@@ -92,7 +97,15 @@ export function chapterMessages({ episodeId, blocks, durationMs, guests = [], gu
   if (durationMs) system.push(`- Length: ${clock(durationMs)}`);
   if (guests.length > 0) system.push(`- Guests (spell their names this way): ${guests.join(', ')}`);
   if (guestStartMs != null) system.push(`- The interview starts at ${clock(guestStartMs)}: start a chapter there, naming who it's with.`);
-  const transcript = blocks.map(b => `[${clock(b.start_ms)}] ${b.text}`).join('\n');
+  const endMs = durationMs || (blocks.length ? blocks.at(-1).start_ms + BLOCK_MS : 0);
+  const parts = Math.max(1, Math.ceil(endMs / PART_MS));
+  const lines = [];
+  for (let p = 0; p < parts; p++) {
+    const from = p * PART_MS, to = Math.min((p + 1) * PART_MS, endMs);
+    lines.push(`=== Part ${p + 1} of ${parts}: ${clock(from)}–${clock(to)} ===`);
+    for (const b of blocks) if (b.start_ms >= from && (b.start_ms < to || p === parts - 1)) lines.push(`[${clock(b.start_ms)}] ${b.text}`);
+  }
+  const transcript = lines.join('\n');
   return [
     { role: 'system', content: system.join('\n') },
     { role: 'user', content: `The transcript, in blocks of about 30 seconds:\n\n${transcript}` },
@@ -139,8 +152,24 @@ export function cleanChapters(raw, { blocks, durationMs, guestStartMs = null }) 
 }
 
 /**
+ * The chapter holding the most talk (its blocks, to the next chapter or the show's
+ * end): { start_ms, title, talkMs }. A stretch of music has no lines, so no talk.
+ */
+export function longestTalk(chapters, blocks, durationMs) {
+  let best = null;
+  chapters.forEach((c, i) => {
+    const end = chapters[i + 1]?.start_ms ?? (durationMs || Infinity);
+    const talkMs = blocks.filter(b => b.start_ms >= c.start_ms && b.start_ms < end).length * BLOCK_MS;
+    if (!best || talkMs > best.talkMs) best = { start_ms: c.start_ms, title: c.title, talkMs };
+  });
+  return best;
+}
+
+/**
  * Ask GPT-4o-mini for an episode's chapters; a second request when the first answer is
- * unusable (out of range after clean-up, cut off, or not JSON). A thin transcript gets
+ * unusable (out of range after clean-up, cut off, or not JSON), or leaves MAX_TALK_MS
+ * of talk in one chapter (then the second request quotes the answer and names that
+ * stretch, and the answer that divides the show better is kept). A thin transcript gets
  * none (chapters: null) and no request. Two unusable answers are a PermanentError; an
  * HTTP failure is thrown as apiError makes it (a 503 can be retried, a 401 can't). Every
  * error thrown carries err.usage, what the answers so far cost.
@@ -149,10 +178,14 @@ export async function composeChapters({ episodeId, segments, durationMs, guests 
   let promptTokens = 0, replyTokens = 0;
   if (isThinTranscript(segments, durationMs)) return { chapters: null, attempts: 0, promptTokens, replyTokens };
   const blocks = transcriptBlocks(segments);
-  const messages = chapterMessages({ episodeId, blocks, durationMs, guests, guestStartMs });
+  const first = chapterMessages({ episodeId, blocks, durationMs, guests, guestStartMs });
+  let messages = first;
   let problem = '';
+  let best = null;
+  let asked = 0;
   try {
     for (let attempt = 1; attempt <= 2; attempt++) {
+      asked = attempt;
       const res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
@@ -182,9 +215,19 @@ export async function composeChapters({ episodeId, segments, durationMs, guests 
         continue;
       }
       const chapters = cleanChapters(parsed?.chapters, { blocks, durationMs, guestStartMs });
-      if (chapters.length >= MIN_CHAPTERS && chapters.length <= MAX_CHAPTERS) return { chapters, attempts: attempt, promptTokens, replyTokens };
-      problem = `${chapters.length} usable chapters, not ${MIN_CHAPTERS}–${MAX_CHAPTERS}`;
+      if (chapters.length < MIN_CHAPTERS || chapters.length > MAX_CHAPTERS) {
+        problem = `${chapters.length} usable chapters, not ${MIN_CHAPTERS}–${MAX_CHAPTERS}`;
+        continue;
+      }
+      const long = longestTalk(chapters, blocks, durationMs);
+      if (!best || long.talkMs < best.talkMs) best = { chapters, talkMs: long.talkMs };
+      if (long.talkMs < MAX_TALK_MS) break;
+      messages = [...first, { role: 'assistant', content: choice.message.content }, {
+        role: 'user',
+        content: `"${long.title}" (${clock(long.start_ms)}) holds ${Math.round(long.talkMs / 60_000)} minutes of talk in one chapter. Give the whole list again, with that stretch divided into chapters too.`,
+      }];
     }
+    if (best) return { chapters: best.chapters, attempts: asked, promptTokens, replyTokens };
     throw new PermanentError(`No chapters: ${problem} (asked twice)`);
   } catch (err) {
     err.usage = { promptTokens, replyTokens };

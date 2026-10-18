@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  clock, transcriptBlocks, readStart, cutTitle, chapterMessages, cleanChapters, composeChapters,
+  clock, transcriptBlocks, readStart, cutTitle, chapterMessages, cleanChapters, composeChapters, longestTalk,
   CHAPTERS_SYSTEM_START, TITLE_MAX,
 } from '../src/chapters.js';
 
@@ -88,6 +88,17 @@ describe('chapterMessages', () => {
     expect(user.content).toContain('[1:59:30] ');
   });
 
+  it('marks the transcript in 30-minute parts, and asks for chapters in every part with talk, in sentence case', () => {
+    const [system, user] = chapterMessages({ episodeId: EP, blocks, durationMs: TWO_HOURS });
+    expect(user.content).toContain('=== Part 1 of 4: 0:00–30:00 ===\n[0:00] ');
+    expect(user.content).toContain('=== Part 2 of 4: 30:00–1:00:00 ===\n[30:00] ');
+    expect(user.content).toContain('=== Part 4 of 4: 1:30:00–2:00:00 ===\n[1:30:00] ');
+    expect(system.content).toContain('every part that has talk');
+    expect(system.content).toContain('sentence case');
+    const [, short] = chapterMessages({ episodeId: EP, blocks: transcriptBlocks(show(50)), durationMs: 50 * 60_000 });
+    expect(short.content).toContain('=== Part 2 of 2: 30:00–50:00 ===');
+  });
+
   it('leaves out the guests and the interview when there are none', () => {
     const [system] = chapterMessages({ episodeId: EP, blocks, durationMs: TWO_HOURS });
     expect(system.content).not.toContain('Guests');
@@ -143,6 +154,16 @@ describe('cleanChapters', () => {
   it('gives nothing for a reply that is not a list', () => {
     expect(cleanChapters(undefined, opts)).toEqual([]);
     expect(cleanChapters({ start: '0:00' }, opts)).toEqual([]);
+  });
+});
+
+describe('longestTalk', () => {
+  it('finds the chapter holding the most talk: its 30-second blocks, to the next chapter or the end', () => {
+    const chapters = [{ start_ms: 0, title: 'A' }, { start_ms: at(10), title: 'B' }, { start_ms: at(60), title: 'C' }];
+    expect(longestTalk(chapters, blocks, TWO_HOURS)).toEqual({ start_ms: at(60), title: 'C', talkMs: at(60) });
+    // Music (no lines) doesn't count as talk
+    const quiet = transcriptBlocks(show(120).filter(l => l.start_ms < at(70)));
+    expect(longestTalk(chapters, quiet, TWO_HOURS)).toEqual({ start_ms: at(10), title: 'B', talkMs: at(50) });
   });
 });
 
@@ -209,5 +230,31 @@ describe('composeChapters', () => {
     expect(busy.usage).toEqual({ promptTokens: 0, replyTokens: 0 });
     const denied = await composeChapters(input, 'sk-test', { fetchImpl: stub(() => new Response('bad key', { status: 401 })) }).catch(e => e);
     expect(denied.permanent).toBe(true);
+  });
+
+  // 13 chapters: every 5 minutes for the first hour, then one for the whole second hour
+  const lumped = () => [...every(12, 5), { start: '1:00:00', title: 'One long stretch' }];
+  const spread = () => every(12, 10);
+
+  it('asks again when one chapter holds 20+ minutes of talk, quoting its answer and naming the stretch', async () => {
+    const fetchImpl = stub(chat(lumped()), chat(spread()));
+    const out = await composeChapters(input, 'sk-test', { fetchImpl });
+    expect(out.attempts).toBe(2);
+    expect(out.chapters).toHaveLength(12);
+    expect(out.chapters.at(-1).start_ms).toBe(at(110));
+    const second = fetchImpl.calls[1].body.messages;
+    expect(second).toHaveLength(4);
+    expect(second[2]).toEqual({ role: 'assistant', content: JSON.stringify({ chapters: lumped() }) });
+    expect(second[3].role).toBe('user');
+    expect(second[3].content).toContain('"One long stretch" (1:00:00) holds 60 minutes of talk');
+  });
+
+  it('keeps the first answer when the second divides the show no better, or is unusable', async () => {
+    for (const second of [chat(lumped()), chat(every(3, 10))]) {
+      const fetchImpl = stub(chat(lumped()), second);
+      const out = await composeChapters(input, 'sk-test', { fetchImpl });
+      expect(out.attempts).toBe(2);
+      expect(out.chapters.at(-1)).toEqual({ start_ms: at(60), title: 'One long stretch' });
+    }
   });
 });
