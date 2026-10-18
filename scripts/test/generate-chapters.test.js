@@ -280,3 +280,15 @@ test('--apply tidies hand-edited titles the way GPT\'s are, and refuses a chapte
 		['a chapter starts at or after the show\'s end (2:00:00)']);
 });
 
+test('no OpenAI credits left stops the run at once: no retries, and no more shows asked', async () => {
+	const db = seeded();
+	const ep = loadEpisodes(db, [A]).get(A);
+	let calls = 0;
+	const broke = async () => { calls++; return new Response(JSON.stringify({ error: { message: 'You have no credits remaining.', type: 'insufficient_quota', code: 'credit_balance_exhausted' } }), { status: 429 }); };
+	const record = await makeChapters(ep, linesOf(db, A), { apiKey: 'sk-test', fetchImpl: broke, log: quiet });
+	assert.equal(record.status, 'failed');
+	assert.equal(record.stopRun, true);
+	assert.equal(calls, 1, 'asked once, not again after 5, 20 and 60 seconds');
+	assert.match(record.error, /no credits remaining/);
+});
+

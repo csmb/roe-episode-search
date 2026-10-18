@@ -172,12 +172,17 @@ export async function makeChapters(ep, lines, { apiKey, fetchImpl = fetch, log =
 				return out;
 			} catch (err) {
 				count(err.usage);
+				// No credits left: asking again, or for the next show, can't help
+				if (err.status === 429 && /insufficient_quota|credit_balance_exhausted/.test(err.message)) {
+					throw Object.assign(new Error('OpenAI: no credits remaining (insufficient_quota); add credits, then run again'), { permanent: true, noCredits: true });
+				}
 				throw err;
 			}
 		}, retry.waitsMs, log);
 		return { ...record, status: 'made', chapters: made.chapters, notes: chapterNotes(made.chapters, lines, ep), usd: usd() };
 	} catch (err) {
-		return { ...record, status: 'failed', error: err.message.split('\n')[0], usd: usd(), ...([401, 403, 404].includes(err.status) ? { stopRun: true } : {}) };
+		// The whole message on one line: OpenAI's error body is pretty-printed JSON, so its first line is only "{"
+		return { ...record, status: 'failed', error: err.message.replace(/\s+/g, ' ').slice(0, 300), usd: usd(), ...([401, 403, 404].includes(err.status) || err.noCredits ? { stopRun: true } : {}) };
 	}
 }
 
