@@ -10,7 +10,7 @@
  * reason on /status.
  *
  * Steps: [join →] transcribe → summary → seed-db → embeddings → guest-start →
- * extract-places → score-places → finalize.
+ * chapters → extract-places → score-places → finalize.
  *
  * - Transcription sends one six-minute chunk per alarm and saves it, so a long
  *   show never has to fit in one alarm's 15 minutes, and a crash or restart
@@ -45,6 +45,7 @@ import { seedEpisode } from './seed-db.js';
 import { generateEmbeddings } from './embeddings.js';
 import { composeSummary } from './summary.js';
 import { seedGuestStart } from './guest-start.js';
+import { composeChapters } from './chapters.js';
 import { extractAndSeedPlaces } from './places.js';
 import { seedPlaceQuotes } from './place-mentions.js';
 import { PermanentError, isPermanent } from './limits.js';
@@ -59,15 +60,16 @@ const NEXT_STEP = {
   'summary': 'seed-db',
   'seed-db': 'embeddings',
   'embeddings': 'guest-start',
-  'guest-start': 'extract-places',
+  'guest-start': 'chapters',
+  'chapters': 'extract-places',
   'extract-places': 'score-places',
   'score-places': 'finalize',
 };
-const SOFT_STEPS = new Set(['embeddings', 'guest-start', 'extract-places', 'score-places']);
+const SOFT_STEPS = new Set(['embeddings', 'guest-start', 'chapters', 'extract-places', 'score-places']);
 // How the owner's notices name the steps
 const STEP_NAMES = {
   upload: 'Upload', join: 'Joining the parts', transcribe: 'Transcript', summary: 'Summary', 'seed-db': 'Publishing',
-  embeddings: 'Search index', 'guest-start': 'Interview time', 'extract-places': 'Places', 'score-places': 'Place quotes',
+  embeddings: 'Search index', 'guest-start': 'Interview time', chapters: 'Chapters', 'extract-places': 'Places', 'score-places': 'Place quotes',
 };
 
 export const MAX_ATTEMPTS = 4;
@@ -422,6 +424,28 @@ export class EpisodePipeline {
         const segments = await this.loadSegments();
         const durationMs = await storage.get('durationMs');
         await seedGuestStart(env.DB, episodeId, segments, durationMs);
+        return NEXT_STEP[step];
+      }
+
+      case 'chapters': {
+        // Made from the published lines, with the guests and interview time D1 has now
+        const segments = await this.loadSegments();
+        const durationMs = await storage.get('durationMs');
+        const row = await env.DB.prepare('SELECT guest_start_ms FROM episodes WHERE id = ?').bind(episodeId).first();
+        const { results: guestRows } = await env.DB.prepare(
+          'SELECT guest_name FROM episode_guests WHERE episode_id = ? ORDER BY at_interview DESC, rowid'
+        ).bind(episodeId).all();
+        const { chapters } = await composeChapters({
+          episodeId, segments, durationMs,
+          guests: guestRows.map(g => g.guest_name),
+          guestStartMs: row?.guest_start_ms ?? null,
+        }, env.OPENAI_API_KEY);
+        if (chapters) {
+          await env.DB.prepare('UPDATE episodes SET chapters = ?1 WHERE id = ?2').bind(JSON.stringify(chapters), episodeId).run();
+          console.log(`[${episodeId}] ${chapters.length} chapters`);
+        } else {
+          console.log(`[${episodeId}] The transcript is too thin for chapters`);
+        }
         return NEXT_STEP[step];
       }
 

@@ -20,6 +20,13 @@ afterEach(() => { vi.restoreAllMocks(); });
 const count = table => db.rows(`SELECT COUNT(*) AS n FROM ${table}`)[0].n;
 
 describe('seedEpisode', () => {
+  it('clears the chapters when it replaces the lines (they were made from the old ones)', async () => {
+    await seedEpisode(db, episode());
+    db.sqlite.prepare('UPDATE episodes SET chapters = ? WHERE id = ?').run('[{"start_ms":0,"title":"Old"}]', EP);
+    await seedEpisode(db, episode({ segments: lines(120) }));
+    expect(db.rows('SELECT chapters FROM episodes')).toEqual([{ chapters: null }]);
+  });
+
   it('writes the row, every line and the guests in one batch', async () => {
     await seedEpisode(db, episode());
     expect(db.batches).toHaveLength(1);

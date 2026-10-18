@@ -6,7 +6,10 @@ CREATE TABLE episodes (
     published_at TEXT,
     summary TEXT,
     guests_reviewed INTEGER DEFAULT 0,
-    guest_start_ms INTEGER
+    guest_start_ms INTEGER,
+    -- The "Chapters" list on the episode cards: [{"start_ms": 0, "title": "…"}, …] (roe-pipeline/src/chapters.js).
+    -- NULL: none yet; a replaced transcript sets it back to NULL. Added 2026-10-18 (scripts/archive/migrations/).
+    chapters TEXT
 );
 
 CREATE TABLE transcript_segments (

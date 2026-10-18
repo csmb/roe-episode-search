@@ -261,7 +261,7 @@ export function describeChunk(audio) {
 }
 
 /**
- * A fake fetch for Whisper, GPT, sunrise and Nominatim.
+ * A fake fetch for Whisper, GPT (summary, chapters, places, quotes), sunrise and Nominatim.
  *
  * `speech(sec, { retry })` returns the words spoken in the 10-second slot at
  * `sec` into the show (5, 15, 25…; null for silence); `retry` is true for a
@@ -275,6 +275,13 @@ export function fakeFetch({
   summaryReply = null,  // (call) => raw chat completion JSON, to script failures
   places = () => [],
   placesReply = null,
+  // Twelve chapters 2.5+ minutes apart, from the request's own block labels, for any show long enough to get them
+  chapters = call => {
+    const times = [...call.request.messages[1].content.matchAll(/^\[([\d:]+)\]/gm)].map(m => m[1]);
+    const step = Math.max(5, Math.floor(times.length / 12));
+    return { chapters: times.filter((_, i) => i % step === 0).slice(0, 12).map((start, i) => ({ start, title: `Part ${i + 1} of the show` })) };
+  },
+  chaptersReply = null,
   quote = () => ({ quote: 'we love it' }),
   geocode = () => [{ lat: '37.7596', lon: '-122.4269' }],
 } = {}) {
@@ -311,6 +318,11 @@ export function fakeFetch({
         call.kind = 'summary';
         if (summaryReply) return summaryReply(call);
         return reply(JSON.stringify(summary(call)));
+      }
+      if (system.startsWith('You divide a Roll Over Easy show into chapters')) {
+        call.kind = 'chapters';
+        if (chaptersReply) return chaptersReply(call);
+        return reply(JSON.stringify(chapters(call)));
       }
       if (system.startsWith('You extract San Francisco place names')) {
         call.kind = 'places';

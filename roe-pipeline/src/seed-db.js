@@ -17,6 +17,8 @@ const DB_BATCH_SIZE = 20; // D1 has ~100 SQL variable limit; 20 rows × 4 params
  * left as they are, and an audio link already on the row (a repaired .m4a) wins.
  * So do the title and summary of a reviewed episode, or of one that already
  * has a summary: those may have been written by hand (e.g. "Recording Lost").
+ * Chapters are cleared: they were made from the lines this replaces, and the
+ * chapters step makes new ones.
  *
  * @param {D1Database} db
  * @param {object} ep
@@ -41,7 +43,8 @@ export function seedStatements(db, { episodeId, title, summary, guests, audioUrl
         title = CASE WHEN ${keepText} THEN episodes.title ELSE excluded.title END,
         summary = CASE WHEN ${keepText} THEN episodes.summary ELSE excluded.summary END,
         duration_ms = excluded.duration_ms, published_at = excluded.published_at,
-        audio_file = COALESCE(episodes.audio_file, excluded.audio_file)`)
+        audio_file = COALESCE(episodes.audio_file, excluded.audio_file),
+        chapters = NULL`)
       .bind(episodeId, title, audioUrl, durationMs, publishedAt, summary),
     db.prepare('DELETE FROM transcript_segments WHERE episode_id = ?').bind(episodeId),
   ];

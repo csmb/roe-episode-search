@@ -118,6 +118,15 @@ describe('a whole run', () => {
     expect(t.env.DB.rows('SELECT COUNT(*) AS n FROM place_mentions')[0].n).toBe(1);
     expect(t.env.VECTORIZE.upserted.length).toBeGreaterThan(0);
 
+    // Chapters, after the interview time and before the places, with the guests D1 has
+    const chapters = JSON.parse(ep.chapters);
+    expect(chapters).toHaveLength(12);
+    expect(chapters[0]).toEqual({ start_ms: 0, title: 'Part 1 of the show' });
+    const kinds = t.fetch.calls.filter(c => c.request).map(c => c.kind);
+    expect(kinds.indexOf('chapters')).toBeGreaterThan(kinds.indexOf('summary'));
+    expect(kinds.indexOf('chapters')).toBeLessThan(kinds.indexOf('places'));
+    expect(t.fetch.calls.find(c => c.kind === 'chapters').request.messages[0].content).toContain('Heather Knight');
+
     // Every outside request had a time limit
     expect(t.fetch.calls.filter(c => !c.hasTimeout)).toEqual([]);
     // All the transcription scratch space is gone; /status keeps its summary
@@ -172,6 +181,28 @@ describe('a whole run', () => {
     await drain(t);
     expect(t.whisperCalls()).toHaveLength(sent);
     expect((await t.status()).status).toBe('failed');
+  });
+
+  it('notes chapters it could not make as a warning, asking GPT twice, not eight times', async () => {
+    const few = () => Response.json({ choices: [{ message: { content: JSON.stringify({ chapters: [{ start: '0:00', title: 'Only one' }] }) }, finish_reason: 'stop' }] });
+    const t = setup({ fetch: { chaptersReply: few } });
+    await t.process();
+    await drain(t);
+    const status = await t.status();
+    expect(status.status).toBe('completed');
+    expect(status.warnings).toEqual([expect.objectContaining({ step: 'chapters', message: 'Skipped: No chapters: 1 usable chapters, not 10–20 (asked twice)' })]);
+    expect(t.fetch.calls.filter(c => c.kind === 'chapters')).toHaveLength(2);
+    expect(t.env.DB.rows('SELECT chapters FROM episodes')).toEqual([{ chapters: null }]);
+    expect(t.env.DB.rows('SELECT detail FROM ingest_log')[0].detail).toContain('Chapters skipped (No chapters');
+  });
+
+  it('gives a thin show no chapters and asks GPT nothing for them', async () => {
+    const t = setup({ seconds: 30 * 60 }); // 180 lines: under the 200 a summary or chapters need
+    await t.process();
+    await drain(t);
+    expect((await t.status()).status).toBe('completed');
+    expect(t.fetch.calls.filter(c => c.kind === 'chapters')).toEqual([]);
+    expect(t.env.DB.rows('SELECT chapters FROM episodes')).toEqual([{ chapters: null }]);
   });
 });
 
