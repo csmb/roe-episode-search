@@ -14,7 +14,7 @@ after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 process.env.ROE_PERSIST_TO ??= tmp; // a test run: no keys from .env; backups go to <tmp>/transcripts/.backups
 const {
 	retry, loadEpisodes, planEpisode, chapterNotes, makeChapters, checkChapterList, wantedFromReview, chapterChanges,
-	chaptersUpdateSQL, restoreSQL, writeChapters, reviewMarkdown,
+	chaptersUpdateSQL, restoreSQL, writeChapters, reviewMarkdown, reviewMdPath,
 } = await import('../generate-chapters.js');
 const { clock } = await import('../../roe-pipeline/src/chapters.js');
 retry.waitsMs = [0, 0, 0];
@@ -250,3 +250,33 @@ test('the review page: each episode\'s chapters, what to check, and how to write
 function projectRoot() {
 	return path.resolve(new URL('../..', import.meta.url).pathname);
 }
+
+test('the .md beside a review file never replaces the file itself, whatever its name', () => {
+	assert.equal(reviewMdPath('/x/2026-10-18-gpt-4o-mini.json'), '/x/2026-10-18-gpt-4o-mini.md');
+	assert.equal(reviewMdPath('/x/Edited.JSON'), '/x/Edited.md');
+	assert.equal(reviewMdPath('/x/edited.txt'), '/x/edited.txt.md');
+});
+
+test('the review page survives a hand-edited entry whose chapters aren\'t a list', () => {
+	const md = reviewMarkdown({ made_at: '2026-10-18T19:00:00.000Z', model: 'gpt-4o-mini', database: 'production', picked: 'x',
+		episodes: [{ id: A, date: '2026-10-15', title: 'V', status: 'made', chapters: 'oops', usd: 0 }] }, '/x/f.json');
+	assert.match(md, /## 2026-10-15 · V\n\nIts chapters in the file aren't a list\./);
+});
+
+test('--apply tidies hand-edited titles the way GPT\'s are, and refuses a chapter past the show\'s end', () => {
+	const t = { lines: 720, chars: 1, last_end_ms: 1 };
+	const long = 'A very long hand-edited title that goes on well past the eighty characters a chapter title may have';
+	const { wanted } = wantedFromReview({ episodes: [{ id: A, status: 'made', old_chapters: null, transcript: t,
+		chapters: [{ start_ms: 0, title: '  Good\nmorning  ' }, { start_ms: 120_000, title: long }] }] });
+	const titles = JSON.parse(wanted[0].new_chapters).map((c) => c.title);
+	assert.equal(titles[0], 'Good morning');
+	assert.ok(titles[1].length <= 80 && titles[1].endsWith('…'), titles[1]);
+
+	const db = seeded();
+	const now = loadEpisodes(db, [A]);
+	const print = { lines: now.get(A).line_count, chars: now.get(A).chars, last_end_ms: now.get(A).last_end_ms };
+	const late = JSON.stringify([{ start_ms: 0, title: 'Hello' }, { start_ms: 7_200_000, title: 'After the end' }]);
+	assert.deepEqual(chapterChanges([{ id: A, old_chapters: null, new_chapters: late, transcript: print }], now).leftAlone.map((l) => l.why),
+		['a chapter starts at or after the show\'s end (2:00:00)']);
+});
+

@@ -38,7 +38,7 @@ import { newBackupDir } from './episode-backup.js';
 import { dateOf, loadRepairState, pickForRun, repairBusy } from './repaired-episodes.js';
 import { transcriptPrint, wranglerDb } from './rewrite-summaries.js';
 import { CHARS_PER_TOKEN, OPENAI_USD_PER_TOKEN, withRetries } from './summary-engines.js';
-import { BLOCK_MS, CHAPTERS_MODEL, CHAPTERS_REPLY_TOKENS, MAX_CHAPTERS, clock, composeChapters } from '../roe-pipeline/src/chapters.js';
+import { BLOCK_MS, CHAPTERS_MODEL, CHAPTERS_REPLY_TOKENS, MAX_CHAPTERS, clock, composeChapters, cutTitle } from '../roe-pipeline/src/chapters.js';
 import { isThinTranscript, THIN_MIN_COVERAGE, THIN_MIN_SEGMENTS } from '../roe-pipeline/src/summary.js';
 import { HOST_NAMES } from '../roe-pipeline/src/hosts.js';
 
@@ -198,6 +198,7 @@ export function reviewMarkdown(review, jsonFile) {
 		out.push('', `## ${e.date} · ${e.title}`, '');
 		if (e.status === 'thin') out.push('The transcript is too thin for chapters.');
 		else if (e.status === 'failed') out.push(`Failed: ${e.error}`);
+		else if (!Array.isArray(e.chapters)) out.push('Its chapters in the file aren\'t a list.');
 		else {
 			if (e.old_chapters) out.push('It had chapters: these replace them.', '');
 			out.push(...e.chapters.map((c) => `- ${clock(c.start_ms)} ${c.title}`));
@@ -207,9 +208,14 @@ export function reviewMarkdown(review, jsonFile) {
 	return out.join('\n') + '\n';
 }
 
+/** The .md beside a review file: never the file itself, whatever it's called (--apply takes any path). */
+export function reviewMdPath(jsonFile) {
+	return /\.json$/i.test(jsonFile) ? jsonFile.replace(/\.json$/i, '.md') : `${jsonFile}.md`;
+}
+
 function saveReview(review, jsonFile) {
 	writeFileAtomic(jsonFile, JSON.stringify(review, null, 1) + '\n');
-	writeFileAtomic(jsonFile.replace(/\.json$/, '.md'), reviewMarkdown(review, jsonFile));
+	writeFileAtomic(reviewMdPath(jsonFile), reviewMarkdown(review, jsonFile));
 }
 
 // ── Writing ───────────────────────────────────────────────────────────
@@ -237,7 +243,7 @@ export function wantedFromReview(review, progress = null) {
 		const problem = checkChapterList(e.chapters);
 		if (problem) skipped.push({ id: e.id, why: `its chapters in the file can't be written: ${problem}` });
 		else if (busy.has(e.id)) skipped.push({ id: e.id, why: 'the repair is working on it' });
-		else wanted.push({ id: e.id, old_chapters: e.old_chapters ?? null, new_chapters: JSON.stringify(e.chapters.map((c) => ({ start_ms: c.start_ms, title: c.title.trim() }))), transcript: e.transcript });
+		else wanted.push({ id: e.id, old_chapters: e.old_chapters ?? null, new_chapters: JSON.stringify(e.chapters.map((c) => ({ start_ms: c.start_ms, title: cutTitle(c.title) }))), transcript: e.transcript });
 	}
 	return { wanted, skipped };
 }
@@ -253,6 +259,7 @@ export function chapterChanges(wanted, now) {
 		else if (ep.chapters === w.new_chapters) already.push(w.id);
 		else if ((ep.chapters ?? null) !== (w.old_chapters ?? null)) leftAlone.push({ id: w.id, why: 'its chapters changed after the new ones were made' });
 		else if (!sameTranscript(ep, w.transcript)) leftAlone.push({ id: w.id, why: 'its transcript changed after the chapters were made from it' });
+		else if (ep.duration_ms > 0 && JSON.parse(w.new_chapters).some((c) => c.start_ms >= ep.duration_ms)) leftAlone.push({ id: w.id, why: `a chapter starts at or after the show's end (${clock(ep.duration_ms)})` });
 		else changes.push({ id: w.id, old_chapters: ep.chapters ?? null, new_chapters: w.new_chapters, transcript: w.transcript });
 	}
 	return { changes, leftAlone, already };
@@ -458,7 +465,7 @@ async function main() {
 	}
 	const n = (status) => review.episodes.filter((e) => e.status === status).length;
 	console.log(`\n[${stamp()}] ${stopped ? `Stopped: ${stopped}` : 'Done'}. ${n('made')} made, ${n('thin')} too thin, ${n('failed')} failed${stopped ? `, ${episodes.length - review.episodes.length} not asked` : ''}; OpenAI ${dollars(spent)}`);
-	console.log(`  Read them: ${rel(reviewFile.replace(/\.json$/, '.md'))}`);
+	console.log(`  Read them: ${rel(reviewMdPath(reviewFile))}`);
 	console.log(`\nNothing was written. To write them: node scripts/generate-chapters.js --apply "${rel(reviewFile)}"${isLocal ? ' --local' : ''} --yes`);
 	process.exitCode = stopped ? 1 : 0;
 }
