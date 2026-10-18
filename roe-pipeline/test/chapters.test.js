@@ -95,6 +95,10 @@ describe('chapterMessages', () => {
     expect(user.content).toContain('=== Part 4 of 4: 1:30:00–2:00:00 ===\n[1:30:00] ');
     expect(system.content).toContain('every part that has talk');
     expect(system.content).toContain('sentence case');
+    // No example titles: GPT copied "Gratitude Tower on Market Street" into a 2014 show
+    expect(system.content).not.toMatch(/Gratitude|Market Street|Muni|Kat and Cyrus/);
+    expect(system.content).toContain('Every name and place in a title is said in the transcript');
+    expect(system.content).toContain('Never number the parts of one conversation');
     const [, short] = chapterMessages({ episodeId: EP, blocks: transcriptBlocks(show(50)), durationMs: 50 * 60_000 });
     expect(short.content).toContain('=== Part 2 of 2: 30:00–50:00 ===');
   });
@@ -126,6 +130,11 @@ describe('cleanChapters', () => {
       { start: '2:30:00', title: 'Past it' }, { start: '40:00', title: '   ' }, null, 'x', { start: '50:00', title: 'Kept' },
     ], opts);
     expect(out.map(c => c.title)).toEqual(['Start', 'Kept']);
+  });
+
+  it('drops a chapter that starts in the show\'s last 2 minutes', () => {
+    const out = cleanChapters([{ start: '0:00', title: 'Hello' }, { start: '1:50:00', title: 'Goodbye' }, { start: '1:59:28', title: 'End of the show' }], opts);
+    expect(out.map(c => c.title)).toEqual(['Hello', 'Goodbye']);
   });
 
   it('keeps the earlier of two chapters less than 2 minutes apart', () => {

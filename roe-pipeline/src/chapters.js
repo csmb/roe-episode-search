@@ -81,11 +81,13 @@ export function chapterMessages({ episodeId, blocks, durationMs, guests = [], gu
   const system = [
     `${CHAPTERS_SYSTEM_START} "Roll Over Easy" is a live morning radio show on BFF.fm, broadcast from the Ferry Building in San Francisco. Listeners tap a chapter to play the show from there.`,
     '',
-    'Respond with a JSON object: {"chapters": [{"start": "12:35", "title": "Gratitude Tower on Market Street"}, ...]}, with 12 to 18 chapters in time order.',
+    'Respond with a JSON object: {"chapters": [{"start": "12:35", "title": "…"}, ...]}, with 12 to 18 chapters in time order.',
     '- "start" is the label of the transcript block where the chapter begins, copied exactly ([12:35] gives "12:35"). The first chapter starts at "0:00".',
     '- Chapters are at least 2 minutes apart and together cover the whole show, to its end.',
     '- The transcript is marked in 30-minute parts. Give chapters in every part that has talk, more where there is more talk; a part that is mostly music may have one or none.',
-    '- "title" is 2 to 8 words, specific about who, what or where: "Gratitude Tower on Market Street", "Kat and Cyrus on Muni funding", "Weekend calendar". Never "Discussion", "Conversation", "Segment", "Update", "Final thoughts" or "Chapter 1".',
+    '- "title" is 2 to 8 words, specific about who, what or where in this show: a guest and what they talk about, a place and what happened there, an event coming up. Never "Discussion", "Conversation", "Segment", "Update", "Final thoughts" or "Chapter 1".',
+    '- Every name and place in a title is said in the transcript; never bring in one from elsewhere.',
+    '- Never number the parts of one conversation ("Part 2"): title each chapter by what is talked about in it.',
     '- Titles are in sentence case: capitalize only the first word and names.',
     '- A song or a music break belongs to the chapter around it; never give a song its own chapter.',
     `- The hosts go by ${HOST_NAMES.join(', ')}. They are never guests; name a host in a title only when the chapter is about them.`,
@@ -124,7 +126,8 @@ export function cleanChapters(raw, { blocks, durationMs, guestStartMs = null }) 
   const snap = ms => starts.reduce((best, s) => (Math.abs(s - ms) < Math.abs(best - ms) ? s : best), starts[0]);
   const list = raw
     .map(c => ({ start_ms: readStart(c?.start), title: cutTitle(c?.title) }))
-    .filter(c => c.start_ms != null && c.title && (!durationMs || c.start_ms < durationMs))
+    // Not past the end, nor in its last 2 minutes (a chapter that short is no use; the first is moved to 0:00 below)
+    .filter(c => c.start_ms != null && c.title && (!durationMs || c.start_ms < durationMs - MIN_GAP_MS))
     .map(c => ({ ...c, start_ms: snap(c.start_ms) }))
     .sort((a, b) => a.start_ms - b.start_ms);
   if (list.length === 0) return [];
