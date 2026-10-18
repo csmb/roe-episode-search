@@ -54,9 +54,9 @@ test('an entry from before the list (a name, no size) and one under another ID o
 test('the process-episode runs: an alternate goes in as the date\'s episode, in both phases', () => {
 	const f = `${DIR}/App Recording 20300102 0731.mp3`;
 	const [p1, p2] = episodeRuns(f, { episodeId: 'roll-over-easy_2030-01-02_07-30-00', noGpu: true, local: true });
-	assert.deepEqual(p1.slice(1), [f, '--episode-id', 'roll-over-easy_2030-01-02_07-30-00', '--skip', 'seed-db,embeddings,summary,guest-start,upload-audio', '--no-gpu']);
+	assert.deepEqual(p1.slice(1), [f, '--episode-id', 'roll-over-easy_2030-01-02_07-30-00', '--skip', 'seed-db,embeddings,summary,guest-start,chapters,upload-audio', '--no-gpu']);
 	assert.deepEqual(p2.slice(1), [f, '--episode-id', 'roll-over-easy_2030-01-02_07-30-00', '--skip', 'transcribe', '--local']);
 	const [d1, d2] = episodeRuns(f, {});
-	assert.deepEqual(d1.slice(1), [f, '--skip', 'seed-db,embeddings,summary,guest-start,upload-audio']);
+	assert.deepEqual(d1.slice(1), [f, '--skip', 'seed-db,embeddings,summary,guest-start,chapters,upload-audio']);
 	assert.deepEqual(d2.slice(1), [f, '--skip', 'transcribe']);
 });

@@ -194,8 +194,8 @@ export function episodeRuns(filePath, { force = [], includeReviewed = false, noG
 
 	// Phase 1: transcribe only, so the quality gate can reject a bad
 	// transcript BEFORE anything goes live in D1/Vectorize/R2 (the
-	// interview time included).
-	const phase1 = [processEpisodeScript, filePath, ...id, '--skip', 'seed-db,embeddings,summary,guest-start,upload-audio'];
+	// interview time and chapters included).
+	const phase1 = [processEpisodeScript, filePath, ...id, '--skip', 'seed-db,embeddings,summary,guest-start,chapters,upload-audio'];
 	if (force.includes('transcribe')) phase1.push('--force', 'transcribe');
 	if (noGpu) phase1.push('--no-gpu');
 

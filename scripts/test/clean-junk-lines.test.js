@@ -21,10 +21,13 @@ test('junk lines are deleted by ID within their episode, 1,000 to a statement', 
 	assert.deepEqual(DEFAULT_RULES, ['echo', 'loops', 'urls']);
 });
 
-test('the embeddings are redone by process-episode with every other step skipped, and no audio file', () => {
+test('the embeddings are redone by process-episode with every other step skipped, and no audio file', async () => {
 	const run = embeddingsRun('roll-over-easy_2020-01-16_07-30-00', { isLocal: true });
 	assert.match(run[0], /scripts\/process-episode\.js$/);
-	assert.deepEqual(run.slice(1), ['--episode-id', 'roll-over-easy_2020-01-16_07-30-00', '--skip', 'transcribe,seed-db,summary,guest-start,upload-audio', '--local']);
+	assert.deepEqual(run.slice(1), ['--episode-id', 'roll-over-easy_2020-01-16_07-30-00', '--skip', 'transcribe,seed-db,summary,guest-start,chapters,upload-audio', '--local']);
+	// Every step but the embeddings: nothing else is run (chapters would be a paid GPT call)
+	const { STEPS } = await import('../process-episode.js');
+	assert.deepEqual(STEPS.filter((s) => !run[run.indexOf('--skip') + 1].split(',').includes(s)), ['embeddings']);
 });
 
 test('episodes are picked by date or ID, and a name that matches none stops the run', () => {

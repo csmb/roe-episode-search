@@ -66,7 +66,7 @@ export function deleteStatements(episodeId, ids) {
 /** The embeddings step for one episode, from process-episode.js (no audio file needed). */
 export function embeddingsRun(episodeId, { isLocal = false } = {}) {
 	return [path.join(projectRoot, 'scripts', 'process-episode.js'), '--episode-id', episodeId,
-		'--skip', 'transcribe,seed-db,summary,guest-start,upload-audio', ...(isLocal ? ['--local'] : [])];
+		'--skip', 'transcribe,seed-db,summary,guest-start,chapters,upload-audio', ...(isLocal ? ['--local'] : [])];
 }
 
 /**
@@ -140,7 +140,7 @@ export async function cleanEpisode(episodeId, { rules = DEFAULT_RULES, apply = f
 	try {
 		execFileSync(process.execPath, embeddingsRun(episodeId, { isLocal }), { stdio: 'inherit', env: process.env });
 	} catch {
-		throw new Error(`${episodeId}: the embeddings step failed. Its lines are deleted and its old window IDs are kept; run it again: node scripts/process-episode.js --episode-id ${episodeId} --skip transcribe,seed-db,summary,guest-start,upload-audio`);
+		throw new Error(`${episodeId}: the embeddings step failed. Its lines are deleted and its old window IDs are kept; run it again: node scripts/process-episode.js --episode-id ${episodeId} --skip transcribe,seed-db,summary,guest-start,chapters,upload-audio`);
 	}
 	result.embedded = true;
 	return result;
