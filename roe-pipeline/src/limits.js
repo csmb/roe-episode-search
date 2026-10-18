@@ -10,6 +10,7 @@ export const TIMEOUT_MS = {
   whisper: 5 * 60_000,     // one six-minute chunk; normally answered in well under a minute
   whisperRetry: 90_000,    // a retry clip of at most 3 minutes
   summary: 90_000,
+  chapters: 120_000,       // a reply of up to 1,200 tokens over a ~30,000-token transcript
   places: 180_000,         // a reply of up to 4,000 tokens
   quote: 60_000,           // a place's quote (place-mentions.js)
   sunrise: 10_000,
