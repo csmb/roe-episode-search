@@ -635,12 +635,30 @@ async function generateChaptersStep(episodeId, force) {
 			timer.done('the transcript is too thin for chapters, skipping');
 			return;
 		}
-		runSQL(`UPDATE episodes SET chapters = '${escapeSQL(JSON.stringify(chapters))}' WHERE id = '${id}'`, db);
+		runSQL(chaptersWriteSQL(episodeId, chapters, lines), db);
+		const [after] = queryJSON(`SELECT chapters IS NOT NULL AS written FROM episodes WHERE id = '${id}'`, db);
+		if (!after?.written) {
+			logWarn(`[${episodeId}] chapters not written: the transcript changed while they were being made (generate-chapters.js --only ${episodeId} makes them from the new one)`);
+			timer.done('not written: the transcript changed meanwhile');
+			return;
+		}
 		timer.done(`${chapters.length} chapters`);
 	} catch (err) {
 		logWarn(`[${episodeId}] no chapters (${err.message.split('\n')[0]}): node scripts/generate-chapters.js --only ${episodeId} makes them later`);
 		timer.done('failed, carrying on (see the warning)');
 	}
+}
+
+/**
+ * The UPDATE that stores an episode's chapters, only while D1 still has the lines
+ * they were made from (their count and last end): a re-seed meanwhile wins.
+ */
+export function chaptersWriteSQL(episodeId, chapters, lines) {
+	const id = escapeSQL(episodeId);
+	const lastEndMs = lines.reduce((max, l) => Math.max(max, l.end_ms), 0);
+	return `UPDATE episodes SET chapters = '${escapeSQL(JSON.stringify(chapters))}' WHERE id = '${id}'`
+		+ ` AND (SELECT COUNT(*) FROM transcript_segments WHERE episode_id = '${id}') = ${lines.length}`
+		+ ` AND (SELECT MAX(end_ms) FROM transcript_segments WHERE episode_id = '${id}') = ${lastEndMs}`;
 }
 
 // ── Step 9: Upload audio → R2 ─────────────────────────────────────────

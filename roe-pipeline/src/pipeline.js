@@ -441,8 +441,14 @@ export class EpisodePipeline {
           guestStartMs: row?.guest_start_ms ?? null,
         }, env.OPENAI_API_KEY);
         if (chapters) {
-          await env.DB.prepare('UPDATE episodes SET chapters = ?1 WHERE id = ?2').bind(JSON.stringify(chapters), episodeId).run();
-          console.log(`[${episodeId}] ${chapters.length} chapters`);
+          // Only onto the lines they were made from: a re-seed while GPT answered (process-episode, a merge) wins
+          const lastEndMs = segments.reduce((max, s) => Math.max(max, s.end_ms), 0);
+          const { meta } = await env.DB.prepare(`UPDATE episodes SET chapters = ?1 WHERE id = ?2
+            AND (SELECT COUNT(*) FROM transcript_segments WHERE episode_id = ?2) = ?3
+            AND (SELECT MAX(end_ms) FROM transcript_segments WHERE episode_id = ?2) = ?4`)
+            .bind(JSON.stringify(chapters), episodeId, segments.length, lastEndMs).run();
+          if (meta?.changes === 0) warn('Not written: the transcript changed while they were being made');
+          else console.log(`[${episodeId}] ${chapters.length} chapters`);
         } else {
           console.log(`[${episodeId}] The transcript is too thin for chapters`);
         }

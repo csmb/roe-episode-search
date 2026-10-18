@@ -9,7 +9,8 @@ import path from 'node:path';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'roe-test-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 process.env.ROE_PERSIST_TO ??= tmp; // a test run: no keys from .env
-const { seedSQL, STEPS } = await import('../process-episode.js');
+const { seedSQL, STEPS, chaptersWriteSQL } = await import('../process-episode.js');
+const { DatabaseSync } = await import('node:sqlite');
 
 const lines = (n) => Array.from({ length: n }, (_, i) => ({ start_ms: i * 1000, end_ms: i * 1000 + 900, text: `Line ${i}` }));
 const statements = (sql) => sql.trim().split('\n');
@@ -34,3 +35,22 @@ test('quotes are escaped, spelling fixes applied, and every statement ends its l
 test('the steps, in order: chapters after the interview time, before the audio upload', () => {
 	assert.deepEqual(STEPS, ['transcribe', 'seed-db', 'embeddings', 'summary', 'guest-start', 'chapters', 'upload-audio']);
 });
+
+test('chapters are written only onto the lines they were made from (a re-seed meanwhile wins)', () => {
+	const db = new DatabaseSync(':memory:');
+	db.exec(fs.readFileSync(new URL('../../schema.sql', import.meta.url), 'utf-8'));
+	const id = "it's-an-id";
+	db.prepare('INSERT INTO episodes (id, title) VALUES (?, ?)').run(id, 'Show');
+	const add = db.prepare('INSERT INTO transcript_segments (episode_id, start_ms, end_ms, text) VALUES (?, ?, ?, ?)');
+	for (const l of lines(3)) add.run(id, l.start_ms, l.end_ms, l.text);
+	const chapters = [{ start_ms: 0, title: "Rikki's" }];
+	const read = () => db.prepare('SELECT chapters FROM episodes').get().chapters;
+
+	db.exec(chaptersWriteSQL(id, chapters, lines(3)));
+	assert.equal(read(), JSON.stringify(chapters));
+
+	db.exec("UPDATE episodes SET chapters = NULL");
+	db.exec(chaptersWriteSQL(id, chapters, lines(4)), 'made from a longer transcript than D1 has now');
+	assert.equal(read(), null);
+});
+

@@ -196,6 +196,24 @@ describe('a whole run', () => {
     expect(t.env.DB.rows('SELECT detail FROM ingest_log')[0].detail).toContain('Chapters skipped (No chapters');
   });
 
+  it('writes no chapters over a transcript replaced while they were made, and says so', async () => {
+    let t;
+    t = setup({
+      fetch: {
+        chaptersReply: call => {
+          // A re-seed (process-episode, a merge) lands while GPT is answering
+          t.env.DB.sqlite.prepare('DELETE FROM transcript_segments WHERE id = (SELECT MAX(id) FROM transcript_segments)').run();
+          const times = [...call.request.messages[1].content.matchAll(/^\[([\d:]+)\]/gm)].map(m => m[1]).filter((_, i) => i % 8 === 0).slice(0, 12);
+          return Response.json({ choices: [{ message: { content: JSON.stringify({ chapters: times.map((start, i) => ({ start, title: `Part ${i + 1}` })) }) }, finish_reason: 'stop' }] });
+        },
+      },
+    });
+    await t.process();
+    await drain(t);
+    expect(t.env.DB.rows('SELECT chapters FROM episodes')).toEqual([{ chapters: null }]);
+    expect((await t.status()).warnings).toEqual([expect.objectContaining({ step: 'chapters', message: 'Not written: the transcript changed while they were being made' })]);
+  });
+
   it('gives a thin show no chapters and asks GPT nothing for them', async () => {
     const t = setup({ seconds: 30 * 60 }); // 180 lines: under the 200 a summary or chapters need
     await t.process();
