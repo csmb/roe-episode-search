@@ -55,6 +55,12 @@ const miniGlobe = String(await check('mini-globe script', '/mini-globe.js', (res
 		: !/^text\/javascript/.test(res.headers.get('content-type') || '') ? `content-type ${res.headers.get('content-type')}`
 		: res.headers.get('cache-control') !== 'no-cache' ? `Cache-Control is ${JSON.stringify(res.headers.get('cache-control'))}`
 		: !String(body).includes('window.MiniGlobe') ? "doesn't define window.MiniGlobe" : null) || '');
+// The cards' "Chapters" list (src/chapters.js): served by the Worker, re-checked on every visit.
+await check('chapters script', '/chapters.js', (res, body) =>
+	res.status !== 200 ? `status ${res.status}`
+		: !/^text\/javascript/.test(res.headers.get('content-type') || '') ? `content-type ${res.headers.get('content-type')}`
+		: res.headers.get('cache-control') !== 'no-cache' ? `Cache-Control is ${JSON.stringify(res.headers.get('cache-control'))}`
+		: !String(body).includes('chapterListHtml') ? 'not the chapters script' : null);
 // The header photo the homepage points at: served by the Worker as a small WebP.
 const hero = String(pages['/'] || '').match(/class="hero-image" src="([^"]+)"/)?.[1];
 if (!hero?.startsWith('/')) failures.push(`header image: the homepage points at ${hero ?? 'nothing'}, not the Worker`);

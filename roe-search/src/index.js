@@ -8,6 +8,7 @@ import LEAFLET_JS from './vendor/leaflet-1.9.4.js';
 import LEAFLET_CSS from './vendor/leaflet-1.9.4.css';
 import FUSE_JS from './vendor/fuse-7.0.0.min.js';
 import MINI_GLOBE_JS from './mini-globe.js';
+import CHAPTERS_JS from './chapters.js';
 import { HOST_NAMES } from '../../roe-pipeline/src/hosts.js';
 import { decodePathPart, ifRangeMatches, parseRange, rangeBounds, rateLimitKey } from './http.js';
 import { guestLists, NO_GUESTS } from './guests.js';
@@ -304,6 +305,16 @@ async function handleRequest(request, env) {
 	// (Leaflet's and Fuse's are versioned and kept for good instead).
 	if (url.pathname === '/mini-globe.js') {
 		return new Response(MINI_GLOBE_JS, {
+			headers: {
+				'Content-Type': 'text/javascript; charset=utf-8',
+				'Cache-Control': 'no-cache',
+				'X-Content-Type-Options': 'nosniff',
+			},
+		});
+	}
+	// The cards' "Chapters" list (src/chapters.js), re-checked on every visit like the mini-maps' script
+	if (url.pathname === '/chapters.js') {
+		return new Response(CHAPTERS_JS, {
 			headers: {
 				'Content-Type': 'text/javascript; charset=utf-8',
 				'Cache-Control': 'no-cache',

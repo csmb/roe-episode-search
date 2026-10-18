@@ -7,6 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>">
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())); // none of these pages uses one; clear any that another local project left on this origin</script>
 <script type="module" src="/mini-globe.js"></script>
+<script type="module" src="/chapters.js"></script>
 <style>
 	* { box-sizing: border-box; margin: 0; padding: 0; }
 	body {
@@ -447,6 +448,7 @@ async function loadEpisodes() {
 			}
 			html += '<button class="ep-btn ep-share-btn" data-id="' + escapeAttr(ep.id) + '">&#128279; Link</button>';
 			html += '</div>';
+			html += chaptersHtml(ep, '/audio/' + encodeURIComponent(ep.id) + '.m4a', 'chapters-' + i);
 			html += '</div>';
 
 			if (ep.place_count > 0) {
@@ -512,6 +514,15 @@ function escapeHtml(str) {
 
 function escapeAttr(str) {
 	return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// The closed "Chapters (n)" toggle; /chapters.js opens it, fetching the chapters the first time
+function chaptersHtml(ep, audio, listId) {
+	if (!(ep.chapter_count > 0)) return '';
+	return '<div class="chapters" data-episode="' + escapeAttr(ep.id) + '" data-count="' + ep.chapter_count + '" data-audio="' + escapeAttr(audio)
+		+ '" data-title="' + escapeAttr(ep.title) + '" data-unit="s">'
+		+ '<button type="button" class="chapters-toggle" aria-expanded="false" aria-controls="' + listId + '">&#9656; Chapters (' + ep.chapter_count + ')</button>'
+		+ '<ol class="chapter-list" id="' + listId + '" hidden></ol></div>';
 }
 
 function updateMapLabel(label, places) {
@@ -700,7 +711,8 @@ episodesEl.addEventListener('click', (e) => {
 	const start = parseInt(btn.dataset.start, 10);
 
 	if (activeBtn) activeBtn.classList.remove('playing');
-	const playBtn = btn.closest('.episode-actions').querySelector('.ep-play-btn');
+	// The card's Play button shows it's playing (a chapter sits outside the button row)
+	const playBtn = btn.closest('.episode').querySelector('.ep-play-btn');
 	playBtn.classList.add('playing');
 	activeBtn = playBtn;
 

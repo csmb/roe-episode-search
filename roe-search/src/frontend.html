@@ -7,6 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>">
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())); // none of these pages uses one; clear any that another local project left on this origin</script>
 <script type="module" src="/mini-globe.js"></script>
+<script type="module" src="/chapters.js"></script>
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-RD606EZEGG"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-RD606EZEGG');</script>
 <style>
@@ -618,6 +619,7 @@ async function loadClip(episodeId, startMs) {
 			}
 		}
 		html += '</div>';
+		html += chaptersHtml(ep, (ep.chapters || []).length, 'clip-chapters');
 		html += '</div>';
 		html += '<div class="episode-map-wrap" id="clip-map-wrap-0" style="display:none">';
 		html += '<div class="episode-mini-map" id="clip-map-0"></div>';
@@ -687,6 +689,7 @@ async function loadOnThisDay() {
 				}
 			}
 			html += '</div>';
+			html += chaptersHtml(ep, ep.chapter_count, 'otd-chapters-' + i);
 			html += '</div>';
 			html += '<div class="episode-map-wrap" id="otd-map-wrap-' + i + '" style="display:none">';
 			html += '<div class="episode-mini-map" id="otd-map-' + i + '"></div>';
@@ -760,6 +763,15 @@ function formatTime(ms) {
 
 function escapeHtml(str) {
 	return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
+}
+
+// The closed "Chapters (n)" toggle; /chapters.js opens it, fetching the chapters the first time
+function chaptersHtml(ep, count, listId) {
+	if (!(count > 0) || !ep.audio_file) return '';
+	return '<div class="chapters" data-episode="' + escapeHtml(ep.id) + '" data-count="' + count + '" data-audio="' + escapeHtml(ep.audio_file)
+		+ '" data-title="' + escapeHtml(ep.title) + '" data-unit="ms">'
+		+ '<button type="button" class="chapters-toggle" aria-expanded="false" aria-controls="' + listId + '">&#9656; Chapters (' + count + ')</button>'
+		+ '<ol class="chapter-list" id="' + listId + '" hidden></ol></div>';
 }
 
 async function loadEpisodeMap(episodeId, index, prefix) {
