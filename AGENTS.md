@@ -15,6 +15,8 @@ roe-episode-search/
 │   │   ├── admin.html         # Admin panel (password-protected: guest mgmt, search)
 │   │   ├── map.html           # Places map: every place a pin on the Tiny SF globe (in a frame), search, place cards
 │   │   ├── mini-globe.js      # The episode cards' mini-maps: globe pictures from one hidden globe; flat map fallback
+│   │   ├── chapters.js        # The episode cards' "Chapters" list: opens a card's toggle, fetches and lists; a tap plays
+│   │   ├── chapter-list.js    # The API's chapters: the stored JSON as a list, and a count that never fails a query
 │   │   ├── http.js            # Request helpers: rate-limit keys (IPv6 by /64), path IDs, byte ranges, If-Range
 │   │   └── vendor/            # Leaflet 1.9.4 and Fuse 7.0.0, served by the Worker (versioned names, cached for good)
 │   └── public/                # Static files, answered without running the Worker (Workers static assets)
@@ -38,6 +40,7 @@ roe-episode-search/
 │       ├── seed-db.js         # One D1 batch: episode row + segments (+FTS) + guests
 │       ├── embeddings.js      # Workers AI embeddings (45s window, 35s step)
 │       ├── guest-start.js     # "Skip to interview" time
+│       ├── chapters.js        # GPT-4o-mini chapters: 10–20 times and titles from the transcript (writes nothing)
 │       ├── places.js          # GPT-4o-mini places + Nominatim geocoding
 │       ├── place-mentions.js  # Where a transcript names a place; each place's quote for the map
 │       ├── hosts.js           # The hosts' names (never guests); the site imports it too
@@ -45,7 +48,7 @@ roe-episode-search/
 │       ├── stored-lists.js    # Long lists in Durable Object storage, paged under the 128 KiB cap
 │       └── parse-episode-id.js # Filename → episode ID
 ├── scripts/                   # Local tools (Node.js 24.2+)
-│   ├── process-episode.js     # Local pipeline: transcribe (whisper.cpp or --engine openai) → seed → embed → summary → upload
+│   ├── process-episode.js     # Local pipeline: transcribe (whisper.cpp or --engine openai) → seed → embed → summary → chapters → upload
 │   ├── transcribe.js          # OpenAI Whisper with roe-pipeline's code, resumable chunk by chunk
 │   ├── transcript-file.js     # Writes transcripts/<id>.json the same way for both engines (meta, loops, re-transcribe list)
 │   ├── remote-cloudflare.js   # Workers AI + Vectorize stand-ins over the REST API (paced), for roe-pipeline's embeddings code
@@ -55,6 +58,7 @@ roe-episode-search/
 │   ├── discover-episodes.js   # Scan directory, parse filenames, a date's file and its alternates
 │   ├── generate-summaries.js  # Regenerate AI summaries
 │   ├── rewrite-summaries.js   # Rewrite only the summary text (repaired episodes): dry run, review file, --apply --yes
+│   ├── generate-chapters.js   # Chapters for the episodes without them, or a redo: plan, dry run to a file, --apply --yes
 │   ├── summary-engines.js     # Its summary-only prompt; GPT-4o-mini or a local model through Ollama
 │   ├── cleanup-places.js      # Remove false positive places from D1
 │   ├── prune-place-links.js   # Remove map links whose show never names the place (plan, then --apply --yes)
@@ -87,8 +91,8 @@ The MP3 archive (661 files) is outside the repo, in iCloud Drive at
 | Component | Entry Point | Purpose | Infra |
 |-----------|-------------|---------|-------|
 | **roe-search** | `roe-search/src/index.js` | Search frontend + API. Serves HTML pages, FTS5/semantic search, audio streaming, admin endpoints | D1, R2, Vectorize, Workers AI |
-| **roe-pipeline** | `roe-pipeline/src/index.js` | How new episodes arrive. R2 upload → queue → one Durable Object per show date, which waits 10 minutes for more parts, joins a show that came in parts, then runs transcribe → summary → seed → embed → guest-start → places → place quotes, with retries and resume | D1, R2, Vectorize, Workers AI, OpenAI |
-| **scripts** | `scripts/process-episode.js` | Local processing (whisper.cpp or OpenAI + ffmpeg). It imports roe-pipeline's code for transcription (OpenAI), cleaning and loops, file names, summaries, embeddings and interview times, so both pipelines give the same results; no places or place quotes (redo-places.js does those) | D1, R2, Vectorize, OpenAI |
+| **roe-pipeline** | `roe-pipeline/src/index.js` | How new episodes arrive. R2 upload → queue → one Durable Object per show date, which waits 10 minutes for more parts, joins a show that came in parts, then runs transcribe → summary → seed → embed → guest-start → chapters → places → place quotes, with retries and resume | D1, R2, Vectorize, Workers AI, OpenAI |
+| **scripts** | `scripts/process-episode.js` | Local processing (whisper.cpp or OpenAI + ffmpeg). It imports roe-pipeline's code for transcription (OpenAI), cleaning and loops, file names, summaries, embeddings, interview times and chapters, so both pipelines give the same results; no places or place quotes (redo-places.js does those) | D1, R2, Vectorize, OpenAI |
 | **D1 database** | `schema.sql` | SQLite: episodes, transcript_segments, transcript_fts (FTS5), episode_guests, places, place_mentions, place_narratives, ingest_log | |
 | **R2 bucket** | `roe-audio` | Audio file storage. Public URL: `pub-e95bd2be3f9d4147b2955503d75e50c1.r2.dev` | |
 | **Vectorize** | `roe-transcripts` | 768-dim embeddings (cosine). Model: `@cf/baai/bge-base-en-v1.5` | |
@@ -108,7 +112,7 @@ npm run smoke    # checks every route the pages use on rollovereasy.org; run aft
 
 ### Run the site's tests
 ```
-cd roe-search && npm test    # src/http.js (rate-limit keys, path IDs, byte ranges, If-Range); mini-globe.js's helpers; the globe copy still has what the mini-maps borrow
+cd roe-search && npm test    # src/http.js (rate-limit keys, path IDs, byte ranges, If-Range); mini-globe.js's helpers; the cards' chapters (chapters.js, chapter-list.js); the globe copy still has what the mini-maps borrow
 ```
 
 ### Update the map's globe
@@ -170,7 +174,7 @@ phase 2 with `--local`, and keeps its `batch-progress.json` in `<dir>`. With `--
 ### Process a single episode (local pipeline)
 ```
 node scripts/process-episode.js "/path/to/Roll Over Easy 2026-03-27.mp3"
-# Options: --episode-id ID, --force summary,guest-start (steps to redo), --skip transcribe,seed-db,
+# Options: --episode-id ID, --force summary,guest-start,chapters (steps to redo), --skip transcribe,seed-db,
 #          --include-reviewed, --local (the local D1 copy), --engine whisper.cpp|openai,
 #          --no-gpu (whisper.cpp on the CPU), --accept-short (seed a transcript that stops early)
 ```
@@ -296,6 +300,27 @@ saves `transcripts/.summaries/<time>-<engine>-<model>.json` and `.md` with notes
 only where it is still the one the new one was made against and the transcript (its lines,
 characters and end) the one it was made from, then checks. Details: README, "New summaries for
 repaired episodes".
+
+### Chapters
+Every episode card has a "Chapters" list: 10–20 times and titles, and a tap plays the show from there. They're in
+`episodes.chapters` (JSON `[{"start_ms": 0, "title": "…"}, …]`, NULL = none yet), made by GPT-4o-mini from the
+transcript in ~30-second blocks (`roe-pipeline/src/chapters.js`: snapped to a block start, the first at 0:00, 2+
+minutes apart, the interview chapter on `guest_start_ms`; a thin transcript gets none). New shows get them from the
+pipeline's `chapters` step (a soft step: a failure is a warning in the notice); `process-episode.js` makes them when
+there are none (`--force chapters` to redo). For the rest:
+```
+node scripts/generate-chapters.js --all --plan                    # the episodes without them, size and cost; nothing asked
+node scripts/generate-chapters.js --only <date|id>,… --max-cost 1  # made again; saved to transcripts/.chapters/, nothing written
+node scripts/generate-chapters.js --all --max-cost 4               # every episode without chapters (about $3 for the archive)
+node scripts/generate-chapters.js --apply transcripts/.chapters/<file>.json --yes
+```
+A run writes nothing: read the `.md` beside the `.json` (titles naming a host, or a word the transcript never says,
+are listed), edit the `.json` if you like, then `--apply … --yes`: a backup in `transcripts/.backups/<date>-chapters/`
+(`restore.sql`), one import that sets `chapters` only where it and the transcript are still the ones read, then a
+read-back. A replaced transcript clears its chapters (`seedSQL`, the Worker's seed, `merge-episode.js`); the repair
+leaves them empty, so run `--all` after a repair. The cards send only `chapter_count` with the lists; a card's
+chapters come from `/api/episode/:id` when its toggle first opens (`roe-search/src/chapters.js`, served at
+`/chapters.js`).
 
 ### Rebuild or check the search index (Vectorize)
 ```

@@ -47,12 +47,13 @@ Upload "Roll Over Easy YYYY-MM-DD.mp3" to R2
               │                  and MP3 link, transcript_segments (+ FTS5), and guests
               ├── 4. embeddings ──► Cloudflare Vectorize (45s chunks)
               ├── 5. guest-start ──► D1 ("Skip to interview" time)
-              ├── 6. extract-places ──► GPT-4o-mini + Nominatim ──► D1 (places, place_mentions)
-              ├── 7. score-places ──► GPT-4o-mini ──► D1 (quotes)
-              └── 8. finalize ──► clears the Durable Object's working storage
+              ├── 6. chapters ──► GPT-4o-mini ──► D1 (episodes.chapters: 10–20 times and titles)
+              ├── 7. extract-places ──► GPT-4o-mini + Nominatim ──► D1 (places, place_mentions)
+              ├── 8. score-places ──► GPT-4o-mini ──► D1 (quotes)
+              └── 9. finalize ──► clears the Durable Object's working storage
 ```
 
-Nothing reaches the site until step 3 writes the finished episode. Steps 4–7 only
+Nothing reaches the site until step 3 writes the finished episode. Steps 4–8 only
 enrich it: if one keeps failing, the run records a warning (see `/status`) and carries
 on. A failed step is retried after 1, 5 and 15 minutes, except for errors a retry can't
 fix (a 4xx from OpenAI, an empty transcript, a missing file), which fail the run at once.
@@ -149,7 +150,7 @@ All scripts are in `scripts/` and run locally with Node.js:
 
 | Script | Purpose |
 |---|---|
-| `process-episode.js` | One episode through the local pipeline: transcribe (whisper.cpp, or `--engine openai` for the Cloudflare pipeline's own Whisper code), seed D1, embeddings, title + summary, "Skip to interview", .m4a upload. whisper.cpp gets a one-second test run first and a time limit, since its GPU start-up can hang on this Mac (`--no-gpu` runs it on the CPU, about 2.5x the recording's length). It uses the Worker's code for cleaning, loops, summaries, embeddings and interview times, so both pipelines agree. The seed step refuses a transcript that ends past its recording or stops before 90% of it (`--accept-short` to seed one anyway), re-seeds when D1 holds a different transcript, and gives the episode the recording's real length; it replaces the lines in one D1 import (`wrangler d1 execute --file`), so a crash leaves the old transcript or the new one, never part of one (production D1 answers no other queries for the few seconds an import takes). With `--episode-id` and transcribe, seed-db and upload-audio skipped, no audio file is needed (e.g. to redo an episode's embeddings). No places or place quotes; new episodes use the drag-and-drop pipeline. |
+| `process-episode.js` | One episode through the local pipeline: transcribe (whisper.cpp, or `--engine openai` for the Cloudflare pipeline's own Whisper code), seed D1, embeddings, title + summary, "Skip to interview", chapters (when there are none; `--force chapters` to redo), .m4a upload. whisper.cpp gets a one-second test run first and a time limit, since its GPU start-up can hang on this Mac (`--no-gpu` runs it on the CPU, about 2.5x the recording's length). It uses the Worker's code for cleaning, loops, summaries, embeddings, interview times and chapters, so both pipelines agree. The seed step refuses a transcript that ends past its recording or stops before 90% of it (`--accept-short` to seed one anyway), re-seeds when D1 holds a different transcript, and gives the episode the recording's real length; it replaces the lines in one D1 import (`wrangler d1 execute --file`), so a crash leaves the old transcript or the new one, never part of one (production D1 answers no other queries for the few seconds an import takes). With `--episode-id` and transcribe, seed-db and upload-audio skipped, no audio file is needed (e.g. to redo an episode's embeddings). No places or place quotes; new episodes use the drag-and-drop pipeline. |
 | `repair-archive.js` | Redo damaged transcripts from a worklist, checking each new one before it replaces the live one; see "Repairing damaged transcripts" below. |
 | `scan-transcripts.js` | Read-only scan of the transcripts in D1 for loops, holes, early stops, wrong-language lines, prompt echoes and wrong durations (`--m4a` measures each .m4a too; `--json` keeps the findings to compare scans). |
 | `clean-junk-lines.js` | Delete junk lines in D1 by rule (the prompt read back, loop repeats, lines that are only an `https://` address, optionally wrong-language openings), back the episode up first and redo its embeddings; a dry run unless `--yes`. |
@@ -161,6 +162,7 @@ All scripts are in `scripts/` and run locally with Node.js:
 | `generate-embeddings.js` | Make episodes' search vectors exactly the windows of their lines in D1, with the pipeline's code (see "Rebuilding the search index"). A dry run unless `--yes`: `--only <id>[,<id>…]` or `--all` (every D1 episode), `--orphans` for vectors whose episode is gone, `--resume` to carry on a stopped run. |
 | `generate-summaries.js` | Titles, summaries and guests with the pipeline's prompt and checks, for episodes missing a summary (`--force`, `--include-reviewed`, `--dry-run`). |
 | `rewrite-summaries.js` | Rewrite only the summary text of some episodes (`--only`, or `--from-repair`: those the transcript repair finished) from their transcript in D1, with GPT-4o-mini (`--engine openai`, paid) or a local model through Ollama (`--engine ollama`, free). Titles, guests, reviewed flags and interview times stay, reviewed episodes included. A dry run unless `--yes`; see "New summaries for repaired episodes". |
+| `generate-chapters.js` | Chapters (the cards' "Chapters" list) with GPT-4o-mini for the episodes without them (`--all`) or again for some (`--only`), within `--max-cost` (default $0: the plan only). A run only saves them to `transcripts/.chapters/` (a `.json` and a `.md` to read); `--apply <file> --yes` writes them, after a backup. See "Chapters". |
 | `process-all.js` | Batch runner with checkpoint/resume, cooldown, retries, and quality gates. Leaves episodes already complete on the site alone. When the gate rejects a transcript it tries the date's next recording, if there is one; a date whose every recording was rejected is skipped until a new or changed file for it appears (rejected transcripts go to `transcripts/.rejected/`). |
 | `discover-episodes.js` | Scan an audio directory, parse filenames, deduplicate by date. A date recorded as several different files is skipped and listed as `MULTI-PART` (join the parts first); for any other date it also lists the date's other recordings to fall back on (a file the size of another is a copy and is left out). |
 | `clean-hallucinations.js` | Delete Whisper's repetition loops from episodes already in D1, with the pipelines' loop check (each looping line keeps its first copy). |
@@ -309,7 +311,7 @@ node scripts/scan-transcripts.js --only 2014-09-04,… --json after.json        
 
 - **Transcription** goes to `transcripts/.repair/staging/`, never over the live file: whisper.cpp with `large-v3-turbo` on the GPU by default (free; about 0.06-0.09x the show's length), `--parallel N` at a time. `--engine openai` uses OpenAI instead (paid); `--max-cost` caps a run's OpenAI spending (default $0).
 - **Checks before anything changes:** before any transcribing, the audio has to be the recording the site plays (within 5 s; for a join, the site has to be playing the part the worklist names). Then the transcript has to cover its recording without Whisper looping, have at least 80% (`--min-word-share`) of the live transcript's words, not counting loop repeats and junk (whisper.cpp leaves song lyrics out), and at least 70% (`--min-same-show`) of its distinctive words (the same show), with no junk lines left. Holes of 5+ minutes are listed for you to listen to, not refused. A show that fails is tried once more with the other model (`--retry-model`), then with OpenAI only with `--fallback-openai`; one that still fails is set aside (listed at the end; `--retry-failed` tries it again) and the run goes on. Three set aside in a row stop the run.
-- **Publishing, one episode at a time:** the site's audio measured again, `episode-backup.js` (with the .m4a for a join), the old local transcript's search IDs kept as stale, the new file installed, then `process-episode.js --skip transcribe,summary,guest-start,upload-audio --force seed-db`, which seeds D1 in one import and redoes the embeddings (skipped with `--local`). A join seeds and uploads its audio first, then its times move, then its embeddings run. Then D1 is checked: every line in and found by keyword search, `duration_ms` the recording's length, and the title, summary, guests, reviewed flag, interview time, audio and place quotes as they were. Any failure here stops the run.
+- **Publishing, one episode at a time:** the site's audio measured again, `episode-backup.js` (with the .m4a for a join), the old local transcript's search IDs kept as stale, the new file installed, then `process-episode.js --skip transcribe,summary,guest-start,chapters,upload-audio --force seed-db`, which seeds D1 in one import (clearing its chapters, for `generate-chapters.js --all` to make again) and redoes the embeddings (skipped with `--local`). A join seeds and uploads its audio first, then its times move, then its embeddings run. Then D1 is checked: every line in and found by keyword search, `duration_ms` the recording's length, and the title, summary, guests, reviewed flag, interview time, audio and place quotes as they were. Any failure here stops the run.
 - **Split shows** are joined with the pipeline's own joiner (`roe-pipeline/src/mp3-join.js`), checked against the sum of the parts and with a full decode, and replace the site's .m4a. Where parts now come before the one the site had, the interview time and place-quote times move by their length, reviewed or not (the old times pointed into the old audio); the run lists them for you to check.
 - **Resume:** state is in `transcripts/.repair/progress.json` and a log per episode in `transcripts/.repair/logs/<date>.log`. Run the same command again after a stop (Ctrl-C stops a run and its transcriptions): published episodes are skipped, a checked transcript is published without being made again, and OpenAI carries on from its last chunk. One run at a time (`transcripts/.repair/run.lock`). The run keeps the Mac awake (`caffeinate`).
 - **Rehearsal:** `--local` works on a scratch D1 only (`ROE_PERSIST_TO=<folder>`, see AGENTS.md), so its state never mixes with the real run's; Vectorize is left alone.
@@ -347,6 +349,31 @@ node scripts/reanchor-place-quotes.js --from-repair     # place quotes: found wo
 - **Interview times** come from the detector (`roe-pipeline/src/guest-start.js`, the one both pipelines use) on the lines D1 has now, only where `guest_start_ms` is empty or exactly 3,600,000 (60:00, what the old detector gave when it found nothing), that 60:00 as a join moved it (`progress.json` records the move), or in the last 10 minutes of a show 100+ minutes long (the old detector took the first mention after the last song, often the thank-you at the end), reviewed episodes included ("reviewed" is the guest list, not the time). Any other time stays, reviewed or not (2026-09-24's hand-set 77:17 included). There is no proposal without guests, for a show under 50 minutes, or when the detector finds nothing; a sign-off time then gets 60:00, as the goodbye is never the interview. Check the list: in a hand check of 86 shows the detector was within 3 minutes of the interview's start on 72.
 - **Place quotes** are looked for in the episode's lines as words (case and punctuation ignored, across line breaks): word for word, or for 6+ words, 75% of them in order. A place counts only within 90 s of a line naming the place (whole words) or 3 minutes of the quote's old time (a short quote like "It's really cool." is said more than once); of several, the one the old time leads into, else the nearest, and when none is near the old time (or there is none) it keeps its time. The time moves to the start of the line the quote begins in, unless the old time still leads into it (up to 30 s before, as the pipeline sets it). Only `snippet_start_ms` changes, and only where the quote and its time are still the ones read; rows are never added or deleted, and a quote not found keeps its time.
 - **Writing:** `--apply <proposals.json or quotes.json> --yes` writes the list a dry run saved, as it is: edit it first to leave some out (a proposal's "proposed" set to null, a quote's "new" to its "old") or to change a time. `--yes` on a run writes what that run works out. Either way, first `transcripts/.backups/<date>-interview-times/` or `<date>-place-quotes/` (the list, before.json, applied.sql, restore.sql and a README with the undo command); then one D1 import, each value only changing if it is still the one read; then the values are read back. A dry run's list goes to `…-plan/`, and the command to write it is printed. For quotes, `moves.txt` there has only the ones that move, each with the line it is in now: the list to check after a run over every show.
+
+### Chapters
+
+Every episode card has a "Chapters" list: 10–20 times and titles, and a tap plays the show from there. They're in
+`episodes.chapters` (JSON `[{"start_ms": 0, "title": "…"}, …]`, NULL = none yet), made by GPT-4o-mini from the
+transcript in ~30-second blocks (`roe-pipeline/src/chapters.js`: snapped to a block start, the first at 0:00, 2+
+minutes apart, the interview chapter on `guest_start_ms`; a thin transcript gets none). New shows get them from the
+pipeline's `chapters` step (a soft step: a failure is a warning in the notice); `process-episode.js` makes them when
+there are none (`--force chapters` to redo). For the rest:
+```
+node scripts/generate-chapters.js --all --plan                    # the episodes without them, size and cost; nothing asked
+node scripts/generate-chapters.js --only <date|id>,… --max-cost 1  # made again; saved to transcripts/.chapters/, nothing written
+node scripts/generate-chapters.js --all --max-cost 4               # every episode without chapters (about $3 for the archive)
+node scripts/generate-chapters.js --apply transcripts/.chapters/<file>.json --yes
+```
+A run writes nothing: read the `.md` beside the `.json` (titles naming a host, or a word the transcript never says,
+are listed), edit the `.json` if you like, then `--apply … --yes`: a backup in `transcripts/.backups/<date>-chapters/`
+(`restore.sql`), one import that sets `chapters` only where it and the transcript are still the ones read, then a
+read-back. A replaced transcript clears its chapters (`seedSQL`, the Worker's seed, `merge-episode.js`); the repair
+leaves them empty, so run `--all` after a repair. The cards send only `chapter_count` with the lists; a card's
+chapters come from `/api/episode/:id` when its toggle first opens (`roe-search/src/chapters.js`, served at
+`/chapters.js`).
+
+Cost: each show is ~30,000 tokens in and ~600 out, about half a cent with GPT-4o-mini; the archive (546 shows on
+2026-10-18) about $3. `--max-cost` defaults to $0, so a run without it shows the plan and asks nothing.
 
 ### Local development
 
