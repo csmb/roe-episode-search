@@ -521,7 +521,7 @@ function chaptersHtml(ep, audio, listId) {
 	if (!(ep.chapter_count > 0)) return '';
 	return '<div class="chapters" data-episode="' + escapeAttr(ep.id) + '" data-count="' + ep.chapter_count + '" data-audio="' + escapeAttr(audio)
 		+ '" data-title="' + escapeAttr(ep.title) + '" data-unit="s">'
-		+ '<button type="button" class="chapters-toggle" aria-expanded="false" aria-controls="' + listId + '">&#9656; Chapters (' + ep.chapter_count + ')</button>'
+		+ '<button type="button" class="chapters-toggle" aria-expanded="false" aria-controls="' + listId + '">Chapters (' + ep.chapter_count + ')</button>'
 		+ '<ol class="chapter-list" id="' + listId + '" hidden></ol></div>';
 }
 
