@@ -220,6 +220,13 @@ export async function composeChapters({ episodeId, segments, durationMs, guests 
       const chapters = cleanChapters(parsed?.chapters, { blocks, durationMs, guestStartMs });
       if (chapters.length < MIN_CHAPTERS || chapters.length > MAX_CHAPTERS) {
         problem = `${chapters.length} usable chapters, not ${MIN_CHAPTERS}–${MAX_CHAPTERS}`;
+        // Asked the same way again, GPT gave about the same count (2026-10-18): say what was wrong
+        messages = [...first, { role: 'assistant', content: choice.message.content }, {
+          role: 'user',
+          content: chapters.length > MAX_CHAPTERS
+            ? `That gives ${chapters.length} chapters, more than ${MAX_CHAPTERS}. Give the whole list again with 12 to 18.`
+            : `That gives ${chapters.length} usable chapters (they have to be at least 2 minutes apart, none in the last 2 minutes of the show). Give the whole list again with 12 to 18, in every part that has talk.`,
+        }];
         continue;
       }
       const long = longestTalk(chapters, blocks, durationMs);

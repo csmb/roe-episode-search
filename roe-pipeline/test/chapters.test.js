@@ -223,6 +223,19 @@ describe('composeChapters', () => {
     }
   });
 
+  it('when an answer has too few or too many usable chapters, the second request quotes it and says how many', async () => {
+    const few = stub(chat(every(9, 10)), chat(every(12, 10)));
+    expect((await composeChapters(input, 'sk-test', { fetchImpl: few })).chapters).toHaveLength(12);
+    const [, , quoted, asked] = few.calls[1].body.messages;
+    expect(quoted).toEqual({ role: 'assistant', content: JSON.stringify({ chapters: every(9, 10) }) });
+    expect(asked.role).toBe('user');
+    expect(asked.content).toContain('That gives 9 usable chapters');
+    expect(asked.content).toContain('12 to 18');
+    const many = stub(chat(every(25, 4)), chat(every(12, 10)));
+    await composeChapters(input, 'sk-test', { fetchImpl: many });
+    expect(many.calls[1].body.messages[3].content).toContain('That gives 25 chapters, more than 20');
+  });
+
   it('gives up for good after two bad answers, saying why and what they cost', async () => {
     const fetchImpl = stub(chat(every(5, 10)), chat(every(25, 4)));
     const err = await composeChapters(input, 'sk-test', { fetchImpl }).catch(e => e);
