@@ -46,7 +46,8 @@
  *      which keeps the old local transcript and restore.sql
  *   5. the old local transcript's search window IDs kept as stale, and the new
  *      transcript installed in transcripts/
- *   6. process-episode.js --skip transcribe,summary,guest-start,upload-audio
+ *   6. process-episode.js --skip transcribe,summary,guest-start,chapters,upload-audio
+ *      (chapters too: a repaired show has none until generate-chapters.js --all makes them)
  *      --force seed-db: the seed (one D1 import), then the embeddings step
  *      (skipped with --local). A join's run uploads its audio after the seed
  *      instead, its times move, and then its embeddings step runs on its own.
@@ -317,7 +318,7 @@ export function attemptPlan(plan, { engine, model, retryModel, fallbackOpenai })
 export function publishRun(plan, audio, { isLocal = false } = {}) {
 	const join = plan.action === 'join';
 	return [PROCESS_EPISODE, audio, '--episode-id', plan.id,
-		'--skip', join ? 'transcribe,embeddings,summary,guest-start' : 'transcribe,summary,guest-start,upload-audio',
+		'--skip', join ? 'transcribe,embeddings,summary,guest-start,chapters' : 'transcribe,summary,guest-start,chapters,upload-audio',
 		'--force', join ? 'seed-db,upload-audio' : 'seed-db',
 		...(isLocal ? ['--local'] : [])];
 }

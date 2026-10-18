@@ -9,7 +9,8 @@
  *      other vectors, found by listing the index, are deleted)
  *   4. Generate AI summary
  *   5. Detect guest-interview start (guest_start_ms)
- *   6. Upload audio → R2
+ *   6. Chapters (GPT-4o-mini, from the lines in D1; only when there are none)
+ *   7. Upload audio → R2
  *
  * Usage:
  *   node scripts/process-episode.js /path/to/roll-over-easy_2026-02-16_07-30-00.mp3
@@ -20,7 +21,7 @@
  * Options:
  *   --episode-id ID          Override auto-parsed episode ID
  *   --force step1,step2      Redo these steps even if already done
- *   --skip step1,step2       Skip specific steps (transcribe, seed-db, embeddings, summary, guest-start, upload-audio)
+ *   --skip step1,step2       Skip specific steps (transcribe, seed-db, embeddings, summary, guest-start, chapters, upload-audio)
  *   --include-reviewed       Also redo a reviewed episode's title, summary, guests and interview time
  *   --local                  Use the local D1 copy and R2 instead of production (no embeddings)
  *   --engine whisper.cpp|openai  How to transcribe (default whisper.cpp)
@@ -66,6 +67,7 @@ import { chunkSegments, replaceEmbeddings } from '../roe-pipeline/src/embeddings
 import { summarizeEpisode, saveSummary } from './generate-summaries.js';
 import { chunkEpisode, vectorIdSnapshot } from './vector-ids.js';
 import { detectGuestStart, MIN_START_MS } from './guest-start.js';
+import { composeChapters } from '../roe-pipeline/src/chapters.js';
 import { transcribeAndSave } from './transcribe.js';
 import { remoteAI, remoteVectorize } from './remote-cloudflare.js';
 import {
@@ -194,8 +196,8 @@ function checkPrerequisites(skip = new Set(), engine = 'whisper.cpp') {
 		}
 	}
 
-	if ((!skip.has('summary') || (!skip.has('transcribe') && engine === 'openai')) && !process.env.OPENAI_API_KEY) {
-		missing.push('OPENAI_API_KEY (for the summary, and the openai engine) — add it to .env');
+	if ((!skip.has('summary') || !skip.has('chapters') || (!skip.has('transcribe') && engine === 'openai')) && !process.env.OPENAI_API_KEY) {
+		missing.push('OPENAI_API_KEY (for the summary and chapters, and the openai engine) — add it to .env');
 	}
 	// (A test run refuses the embeddings step anyway, so it doesn't need the keys.)
 	if (!skip.has('embeddings') && !db.isLocal && !process.env.ROE_PERSIST_TO && !(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN)) {
@@ -445,6 +447,7 @@ function seedDB(episodeId, force, mp3Path, acceptShort) {
  *   audio, guests and places survive a re-seed) and never deleted: guests and
  *   places point at it too.
  * - duration_ms is set last.
+ * - chapters is cleared (they were made from the old lines).
  *
  * Staging the new lines under a temporary episode ID and swapping them in with
  * one UPDATE would avoid the import's pause, but the foreign key would need a
@@ -455,6 +458,8 @@ export function seedSQL(episodeId, segments, durationMs) {
 	const sql = [
 		`INSERT OR IGNORE INTO episodes (id, title) VALUES ('${id}', '${id}');`,
 		`DELETE FROM transcript_segments WHERE episode_id = '${id}';`,
+		// Made from the lines this replaces: the chapters step makes new ones
+		`UPDATE episodes SET chapters = NULL WHERE id = '${id}';`,
 	];
 	// 50 lines to a statement (spelling fixes are in the file already; applying them again changes nothing)
 	for (let i = 0; i < segments.length; i += DB_BATCH_SIZE) {
@@ -604,7 +609,41 @@ function detectGuestStartStep(episodeId, force, includeReviewed) {
 	timer.done(`guest_start_ms=${startMs} (${minutes}:${String(seconds).padStart(2, '0')})`);
 }
 
-// ── Step 8: Upload audio → R2 ─────────────────────────────────────────
+// ── Step 8: Chapters ───────────────────────────────────────────────────
+
+// The Worker's chapters (roe-pipeline/src/chapters.js), from the lines, guests and
+// interview time D1 has. Only made when there are none (a new transcript clears
+// them), unless forced. A failure is a warning: the run goes on, and
+// generate-chapters.js --only <date> makes them later.
+async function generateChaptersStep(episodeId, force) {
+	const timer = stepTimer('CHAPTERS');
+	const id = escapeSQL(episodeId);
+	const [row] = queryJSON(`SELECT chapters, duration_ms, guest_start_ms FROM episodes WHERE id = '${id}'`, db);
+	if (!row) throw new Error(`${episodeId} is not in D1, so it has no lines to make chapters from (run the seed-db step first)`);
+	if (!force && row.chapters != null) {
+		timer.done('chapters already made, skipping');
+		return;
+	}
+	const lines = queryJSON(`SELECT start_ms, end_ms, text FROM transcript_segments WHERE episode_id = '${id}' ORDER BY start_ms, id`, db);
+	const guests = queryJSON(`SELECT guest_name FROM episode_guests WHERE episode_id = '${id}' ORDER BY at_interview DESC, rowid`, db).map((g) => g.guest_name);
+	try {
+		const { chapters } = await composeChapters(
+			{ episodeId, segments: lines, durationMs: row.duration_ms, guests, guestStartMs: row.guest_start_ms },
+			process.env.OPENAI_API_KEY
+		);
+		if (!chapters) {
+			timer.done('the transcript is too thin for chapters, skipping');
+			return;
+		}
+		runSQL(`UPDATE episodes SET chapters = '${escapeSQL(JSON.stringify(chapters))}' WHERE id = '${id}'`, db);
+		timer.done(`${chapters.length} chapters`);
+	} catch (err) {
+		logWarn(`[${episodeId}] no chapters (${err.message.split('\n')[0]}): node scripts/generate-chapters.js --only ${episodeId} makes them later`);
+		timer.done('failed, carrying on (see the warning)');
+	}
+}
+
+// ── Step 9: Upload audio → R2 ─────────────────────────────────────────
 
 function uploadAudio(mp3Path, episodeId, force) {
 	const timer = stepTimer('UPLOAD-AUDIO');
@@ -649,7 +688,7 @@ function uploadAudio(mp3Path, episodeId, force) {
 
 // ── CLI ────────────────────────────────────────────────────────────────
 
-export const STEPS = ['transcribe', 'seed-db', 'embeddings', 'summary', 'guest-start', 'upload-audio'];
+export const STEPS = ['transcribe', 'seed-db', 'embeddings', 'summary', 'guest-start', 'chapters', 'upload-audio'];
 const ENGINES = ['whisper.cpp', 'openai'];
 
 function usage(problem) {
@@ -812,7 +851,14 @@ async function main() {
 		console.log('\n[GUEST-START] Skipped');
 	}
 
-	// Step 7: Upload audio
+	// Step 7: Chapters (needs the interview time, for the interview chapter)
+	if (!skip.has('chapters')) {
+		await generateChaptersStep(episodeId, force.has('chapters'));
+	} else {
+		console.log('\n[CHAPTERS] Skipped');
+	}
+
+	// Step 8: Upload audio
 	if (!skip.has('upload-audio')) {
 		uploadAudio(mp3Path, episodeId, force.has('upload-audio'));
 	} else {

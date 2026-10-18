@@ -184,6 +184,8 @@ async function merge({ canonical, source, mp3, m4aPath, audioMs, sourceData, can
 	console.log('\n=== Step 4/7: Replace transcript_segments ===');
 	console.log('  Deleting old segments (FTS auto-cleans via trigger)...');
 	runSQL(`DELETE FROM transcript_segments WHERE episode_id = '${escapeSQL(canonical)}'`, target);
+	// Its chapters were made from those lines; process-episode.js below makes new ones
+	runSQL(`UPDATE episodes SET chapters = NULL WHERE id = '${escapeSQL(canonical)}'`, target);
 	console.log(`  Inserting ${sourceData.segments.length} new segments...`);
 	insertSegments(canonical, sourceData.segments, target);
 	console.log('  Purging hallucinated segments...');

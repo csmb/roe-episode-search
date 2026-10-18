@@ -113,12 +113,12 @@ test('models: large-v3-turbo by default, the other one for the second try; the G
 	assert.equal(whisperTimeFactor(WHISPER_MODELS['large-v3-turbo'], true), undefined);
 });
 
-test('publishing: a forced seed with summary and interview time left alone; a join also replaces the audio', () => {
+test('publishing: a forced seed with summary, interview time and chapters left alone; a join also replaces the audio', () => {
 	const redo = publishRun({ id: 'e1', action: 'redo' }, '/a.mp3');
 	assert.match(redo[0], /scripts\/process-episode\.js$/);
-	assert.deepEqual(redo.slice(1), ['/a.mp3', '--episode-id', 'e1', '--skip', 'transcribe,summary,guest-start,upload-audio', '--force', 'seed-db']);
+	assert.deepEqual(redo.slice(1), ['/a.mp3', '--episode-id', 'e1', '--skip', 'transcribe,summary,guest-start,chapters,upload-audio', '--force', 'seed-db']);
 	// A join: the seed and the audio upload; its embeddings run on their own once its times have moved
-	assert.deepEqual(publishRun({ id: 'e2', action: 'join' }, '/j.mp3', { isLocal: true }).slice(1), ['/j.mp3', '--episode-id', 'e2', '--skip', 'transcribe,embeddings,summary,guest-start', '--force', 'seed-db,upload-audio', '--local']);
+	assert.deepEqual(publishRun({ id: 'e2', action: 'join' }, '/j.mp3', { isLocal: true }).slice(1), ['/j.mp3', '--episode-id', 'e2', '--skip', 'transcribe,embeddings,summary,guest-start,chapters', '--force', 'seed-db,upload-audio', '--local']);
 });
 
 test('a join\'s times move once: each update only lands on the value the backup had', () => {
