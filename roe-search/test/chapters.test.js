@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { chapterTime, chapterListHtml, escapeHtml, markChapter, errorHtml } from '../src/chapters.js';
+import { chapterTime, chapterListHtml, escapeHtml, markChapter, errorHtml, CSS } from '../src/chapters.js';
 
 test('times read like the player\'s: m:ss, and h:mm:ss past an hour', () => {
 	assert.equal(chapterTime(0), '0:00');
@@ -59,3 +59,8 @@ test('a failed load says so and offers a real Try again button', () => {
 	assert.equal(errorHtml(), '<li class="chapter-note">Couldn\u2019t load chapters. <button type="button" class="chapters-retry">Try again</button></li>');
 });
 
+
+test('a closed list is hidden: its flex layout would otherwise beat the hidden attribute, and it would never close', () => {
+	assert.match(CSS, /\.chapter-list\s*\{[^}]*display:\s*flex/, 'the list lays out as flex (the case this guards)');
+	assert.match(CSS, /\.chapter-list\[hidden\]\s*\{\s*display:\s*none;?\s*\}/);
+});

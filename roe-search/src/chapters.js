@@ -53,7 +53,7 @@ const note = text => '<li class="chapter-note">' + escapeHtml(text) + '</li>';
 // The pages' colours: #505050/#303030 text, #6b6b6b for times (5.3:1 on white), #c14a05 on #fff3eb for what's playing;
 // lighter ones on the dark cards when the system is set to dark.
 // Focus rings are the pages' own (:focus-visible, #505050): orange here means playing.
-const CSS = `
+export const CSS = `
 .chapters { margin-top: 8px; }
 .chapters-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 2px; background: none; border: none;
 	font: inherit; font-size: 0.85rem; font-weight: 600; color: #505050; cursor: pointer; }
@@ -61,6 +61,7 @@ const CSS = `
 .chapters-toggle[aria-expanded="true"]::before { transform: rotate(90deg); }
 .chapters-toggle:hover { color: #303030; }
 .chapter-list { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.chapter-list[hidden] { display: none; }   /* the flex above beats the hidden attribute: closed, the list would stay */
 .chapter-list .chapter-btn { display: grid; grid-template-columns: 4.2em minmax(0, 1fr); align-items: baseline; align-content: center; gap: 8px; width: 100%;
 	min-height: 36px; padding: 8px; border-radius: 6px; background: none; text-align: left; font-size: 0.85rem; font-weight: 400; color: #303030; }
 .chapter-list .chapter-btn:hover { background: #f2f2f2; color: #303030; }
