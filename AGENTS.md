@@ -14,7 +14,7 @@ roe-episode-search/
 │   │   ├── guests.html        # Guest directory (not linked from the menu)
 │   │   ├── admin.html         # Admin panel (password-protected: guest mgmt, search)
 │   │   ├── map.html           # Places map: every place a pin on the Tiny SF globe (in a frame), search, place cards
-│   │   ├── mini-globe.js      # The episode cards' mini-maps: globe pictures from one hidden globe; flat map fallback
+│   │   ├── mini-globe.js      # The episode cards' mini-maps: globe pictures from one hidden globe; flat map fallback; the list of every place
 │   │   ├── chapters.js        # The episode cards' "Chapters" list: opens a card's toggle, fetches and lists; a tap plays
 │   │   ├── chapter-list.js    # The API's chapters: the stored JSON as a list, and a count that never fails a query
 │   │   ├── http.js            # Request helpers: rate-limit keys (IPv6 by /64), path IDs, byte ranges, If-Range

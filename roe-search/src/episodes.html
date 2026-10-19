@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Episodes - Roll Over Easy</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>">
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())); // none of these pages uses one; clear any that another local project left on this origin</script>
@@ -302,6 +303,28 @@
 		.episode-map-wrap { width: 100%; }
 		.episode-mini-map { width: 100%; height: 200px; }
 	}
+	/* The system's dark setting: the page and the cards go dark; the header photo, the player (dark already) and the
+	   maps stay as they are. Text #e8e8e8/#c8c8c8/#a3a3a3 on the #1e1e1e cards (13.6, 10.0 and 6.6:1), oranges 7:1+. */
+	@media (prefers-color-scheme: dark) {
+		body { background: #121212; color: #e0e0e0; }
+		:focus-visible { outline-color: #d0d0d0; }
+		.status { color: #a3a3a3; }
+		.episode { background: #1e1e1e; box-shadow: 0 0 0 1px #2a2a2a, 0 2px 8px rgba(0,0,0,0.4); }
+		.episode-title { color: #e8e8e8; }
+		.episode-meta, .map-places-label { color: #a3a3a3; }
+		.episode-summary { color: #c8c8c8; }
+		.episode-guests { background: #3b2416; color: #ff9e6b; }
+		.episode-mini-map { border-color: #333; }
+		.ep-btn { background: #2c2c2c; color: #d6d6d6; }
+		.ep-btn:hover { background: #383838; color: #fff; }
+		.ep-btn.playing { background: #3b2416; color: #ffa36b; }
+		.ep-btn.copied { background: #1d3520; color: #8fd694; }
+		.episode.highlighted { box-shadow: 0 0 0 2px #e85d04, 0 2px 8px rgba(0,0,0,0.4); }
+		@keyframes highlight-pulse {
+			from { box-shadow: 0 0 0 2px #e85d04, 0 2px 8px rgba(0,0,0,0.4); }
+			to { box-shadow: 0 0 0 1px #2a2a2a, 0 2px 8px rgba(0,0,0,0.4); }
+		}
+	}
 	/* "Reduce motion": no spinning, sliding or pulsing. */
 	@media (prefers-reduced-motion: reduce) {
 		*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
@@ -455,6 +478,9 @@ async function loadEpisodes() {
 				html += '<div class="episode-map-wrap">';
 				html += '<div class="episode-mini-map" id="ep-map-' + i + '" data-episode="' + escapeAttr(ep.id) + '"></div>';
 				html += '<div class="map-places-label" id="ep-map-label-' + i + '">' + ep.place_count + ' place' + (ep.place_count !== 1 ? 's' : '') + ' mentioned on this program</div>';
+				// The caption names three; the rest are a tap away. There from the start, so the card doesn't grow
+				// as its map loads; loadCardMap fills the list.
+				if (ep.place_count > 3) html += '<details class="all-places"><summary>All ' + ep.place_count + ' places</summary><ul class="place-list" role="list"><li class="place-note">Loading places…</li></ul></details>';
 				html += '</div>';
 			}
 
@@ -497,15 +523,19 @@ const mapObserver = new IntersectionObserver((entries) => {
 }, { rootMargin: '200px' });
 
 async function loadCardMap(container) {
+	const list = container.parentElement.querySelector('.place-list');
 	try {
 		const res = await fetch('/api/episode/' + encodeURIComponent(container.dataset.episode) + '/places');
 		const pdata = await res.json();
-		if (!pdata.places || pdata.places.length === 0) return;
+		if (!pdata.places || pdata.places.length === 0) throw new Error('no places');
 		await miniGlobeReady;
-		if (!window.MiniGlobe) return; // it didn't load: no map
-		MiniGlobe.show(container, pdata.places);
+		if (!window.MiniGlobe) throw new Error("mini-globe.js didn't load"); // no map
 		updateMapLabel(container.nextElementSibling, pdata.places);
-	} catch (err) {}
+		if (list) list.innerHTML = MiniGlobe.placeListHtml(pdata.places);
+		MiniGlobe.show(container, pdata.places);
+	} catch (err) {
+		if (list) list.innerHTML = '<li class="place-note">Couldn’t load the places.</li>';
+	}
 }
 
 function escapeHtml(str) {

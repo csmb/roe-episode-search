@@ -1,6 +1,7 @@
 // The episode cards' mini-maps: a picture of the Tiny SF globe (the copy /map frames) with the episode's places as
 // pins. One hidden globe takes every card's picture in turn; today's flat Leaflet map is the fallback. Pages load it
-// as a module and call window.MiniGlobe.show(container, places). The globe copy is never edited: everything here goes
+// as a module and call window.MiniGlobe.show(container, places) (and placeListHtml(places) for the list of every place
+// under it). The globe copy is never edited: everything here goes
 // through what it exposes on window.tinySF, and test/globe-copy.test.js fails if a re-sync changes any of it.
 // Spec: docs/superpowers/specs/2026-10-11-globe-mini-maps-design.md. The pure helpers are exported for npm test.
 
@@ -108,6 +109,13 @@ export function placeLink(name) {
 	return '/map?place=' + encodeURIComponent(name);
 }
 
+// The "All 27 places" list under a card's map (the caption names only three): every place A to Z, each a link to it
+// on /map, as the caption's names are.
+export function placeListHtml(places) {
+	return places.map(p => p.name).sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }))
+		.map(name => `<li><a class="mg-place" href="${escapeHtml(placeLink(name))}" data-place="${escapeHtml(name)}">${escapeHtml(name)}</a></li>`).join('');
+}
+
 // ---------- In the browser ----------
 
 const GLOBE_SRC = '/globe/tiny-sf-caecccf.html?embed';   // scripts/sync-globe.sh points this at the newest copy
@@ -164,6 +172,36 @@ const CSS = `
 @media (pointer: coarse) { .map-places-label a.mg-place { padding-block: 3px; } }
 @media (pointer: coarse) {
 	.mg-tip a { height: ${TIP_H_TOUCH}px; line-height: ${TIP_H_TOUCH}px; padding: 0 10px; font-size: 14px; max-width: 220px; }
+}
+/* The pages' "All 27 places" (a <details> under the caption, so it opens without a script), styled like the cards'
+   Chapters toggle; two columns once the map is the card's width. */
+.all-places { margin-top: 2px; font-size: 0.8rem; }
+.all-places > summary { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 24px;
+	list-style: none; cursor: pointer; font-weight: 600; color: #505050; }
+.all-places > summary::-webkit-details-marker { display: none; }
+.all-places > summary::before { content: ''; border-left: 5px solid currentColor; border-block: 4px solid transparent;
+	transition: transform 0.15s ease; }
+.all-places[open] > summary::before { transform: rotate(90deg); }
+.all-places > summary:hover { color: #303030; }
+.place-list { list-style: none; margin: 2px 0 0; padding: 0; }
+.place-list li { break-inside: avoid; }
+.place-list a { display: block; min-height: 24px; padding: 3px 4px; line-height: 1.4; color: #303030; text-decoration: none;
+	overflow-wrap: anywhere; }
+.place-list a:is(:hover, :focus-visible) { color: #2563eb; text-decoration: underline; }
+.place-note { padding: 3px 4px; color: #6b6b6b; }
+@media (max-width: 768px) { .place-list { columns: 2; column-gap: 16px; } }
+@media (max-width: 768px), (pointer: coarse) { .all-places > summary { min-height: 44px; } }
+@media (pointer: coarse) { .place-list a { padding-block: 8px; } }
+/* The maps stay light when the pages go dark (their scrollbars too: the pages ask for "light dark"). */
+.mg, .leaflet-container { color-scheme: light; }
+/* The system's dark setting: the names under the map follow the dark cards (the picture and its tip stay as they are). */
+@media (prefers-color-scheme: dark) {
+	.map-places-label a.mg-place:is(:hover, :focus-visible), .place-list a:is(:hover, :focus-visible) { color: #8ab4f8; }
+	.all-places > summary { color: #c8c8c8; }
+	.all-places > summary:hover { color: #fff; }
+	.place-list a { color: #c8c8c8; }
+	.place-note { color: #a3a3a3; }
+	.mg-tip a:focus-visible { outline-color: #505050; }   /* the pages' dark ring is light grey, lost on the white tip */
 }
 `;
 
@@ -585,9 +623,9 @@ if (typeof window !== 'undefined') {
 	const style = document.createElement('style');
 	style.textContent = CSS;
 	document.head.append(style);
-	window.MiniGlobe = { show, placeLink };
-	// The place names under the maps (the pages' captions, links built with placeLink) open the map the way the pins
-	// do: in the map's own tab while a show plays here.
+	window.MiniGlobe = { show, placeLink, placeListHtml };
+	// The place names under the maps (the pages' captions and lists, links built with placeLink) open the map the way
+	// the pins do: in the map's own tab while a show plays here.
 	document.addEventListener('click', e => {
 		const a = e.target.closest?.('a.mg-place');
 		if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

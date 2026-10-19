@@ -50,7 +50,8 @@ export function errorHtml() {
 
 const note = text => '<li class="chapter-note">' + escapeHtml(text) + '</li>';
 
-// The pages' colours: #505050/#303030 text, #6b6b6b for times (5.3:1 on white), #c14a05 on #fff3eb for what's playing.
+// The pages' colours: #505050/#303030 text, #6b6b6b for times (5.3:1 on white), #c14a05 on #fff3eb for what's playing;
+// lighter ones on the dark cards when the system is set to dark.
 // Focus rings are the pages' own (:focus-visible, #505050): orange here means playing.
 const CSS = `
 .chapters { margin-top: 8px; }
@@ -78,6 +79,20 @@ const CSS = `
 }
 @media (prefers-reduced-motion: reduce) {
 	.chapters-toggle::before { transition: none; }
+}
+/* The system's dark setting, on the dark cards: #c8c8c8/#e0e0e0 text, #a3a3a3 times, #ffa36b on #3b2416 for what's playing. */
+@media (prefers-color-scheme: dark) {
+	.chapters-toggle { color: #c8c8c8; }
+	.chapters-toggle:hover { color: #fff; }
+	.chapter-list .chapter-btn { color: #e0e0e0; }
+	.chapter-list .chapter-btn:hover { background: #2a2a2a; color: #fff; }
+	.chapter-list .chapter-btn:active { background: #333; }
+	.chapter-time { color: #a3a3a3; }
+	.chapter-list .chapter-btn.playing { background: #3b2416; color: #ffa36b; box-shadow: inset 3px 0 0 #ffa36b; }
+	.chapter-list .chapter-btn.playing .chapter-time { color: #ffa36b; }
+	.chapter-note { color: #a3a3a3; }
+	.chapters-retry { background: #2c2c2c; color: #d6d6d6; }
+	.chapters-retry:hover { background: #383838; color: #fff; }
 }
 `;
 

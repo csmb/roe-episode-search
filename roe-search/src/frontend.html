@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Roll Over Easy</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>">
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())); // none of these pages uses one; clear any that another local project left on this origin</script>
@@ -416,6 +417,26 @@
 		.spinning-coffee { font-size: 1rem; }
 		.player-top { gap: 6px; }
 	}
+	/* The system's dark setting: the page and the cards go dark; the header photo, the player (dark already) and the
+	   maps stay as they are. Text #e8e8e8/#c8c8c8/#a3a3a3 on the #1e1e1e cards (13.6, 10.0 and 6.6:1), oranges 7:1+. */
+	@media (prefers-color-scheme: dark) {
+		body { color: #e0e0e0; background-color: #121212; }
+		:focus-visible { outline-color: #d0d0d0; }
+		.info-card h2, .otd-header { color: #e8e8e8; }
+		.info-card p, .info-links a { color: #c8c8c8; }
+		.info-links a:hover { color: #fff; border-bottom-color: #c8c8c8; }
+		.cta-button { background-color: #e8e8e8; color: #121212; box-shadow: 0 4px 12px rgba(0,0,0,0.4); }
+		.cta-button:hover { background-color: #fff; box-shadow: 0 6px 16px rgba(0,0,0,0.5); }
+		.episode { background: #1e1e1e; box-shadow: 0 0 0 1px #2a2a2a, 0 2px 8px rgba(0,0,0,0.4); }
+		.episode-title { color: #e8e8e8; }
+		.episode-meta, .map-places-label { color: #a3a3a3; }
+		.episode-summary { color: #c8c8c8; }
+		.episode-guests { background: #3b2416; color: #ff9e6b; }
+		#clip-card .clip-label, .otd-year { color: #ff8a4c; }
+		.ep-btn { background: #2c2c2c; color: #d6d6d6; }
+		.ep-btn:hover { background: #383838; color: #fff; }
+		.episode-mini-map { border-color: #333; }
+	}
 	/* "Reduce motion": no spinning, sliding, scrolling title or shimmer. The confetti and
 	   the waveform check the same setting in the script. */
 	@media (prefers-reduced-motion: reduce) {
@@ -796,6 +817,8 @@ async function loadEpisodeMap(episodeId, index, prefix) {
 				text += ' like ' + (names.length <= 2 ? names.join(' and ') : names.slice(0, -1).join(', ') + ', and ' + names[names.length - 1]);
 			}
 			label.innerHTML = text;
+			// The caption names three; the rest are a tap away
+			if (n > 3) label.insertAdjacentHTML('afterend', '<details class="all-places"><summary>All ' + n + ' places</summary><ul class="place-list" role="list">' + MiniGlobe.placeListHtml(data.places) + '</ul></details>');
 		}
 		MiniGlobe.show(container, data.places);
 	} catch (err) {

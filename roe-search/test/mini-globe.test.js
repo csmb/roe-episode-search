@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { R, K, MIN_DIST, kmToDir, northUpPose, centreKm, chooseDist, onGlobe, isBlank, tipBelow, listNames, planetMinDist, alphaShare, tipShift, drawOrder, placeLink, altText } from '../src/mini-globe.js';
+import { R, K, MIN_DIST, kmToDir, northUpPose, centreKm, chooseDist, onGlobe, isBlank, tipBelow, listNames, planetMinDist, alphaShare, tipShift, drawOrder, placeLink, altText, placeListHtml } from '../src/mini-globe.js';
 
 const close = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -113,4 +113,13 @@ test("the picture's description counts the pins it shows, then names them, as th
 	const twelve = Array.from({ length: 12 }, (_, i) => `P${i + 1}`);
 	assert.equal(altText(twelve), 'Globe of San Francisco with 12 pins: P1, P2, P3, P4, P5, P6, P7, P8, P9, P10 and 2 more');
 	assert.equal(altText([]), 'Globe of San Francisco');
+});
+
+test('the full list under a map: every place A to Z, each a link to it on the map', () => {
+	const html = placeListHtml([{ name: 'Ocean Beach' }, { name: "Fisherman's Wharf & Pier 39" }, { name: 'dolores park' }, { name: 'Alamo Square' }]);
+	assert.deepEqual([...html.matchAll(/data-place="([^"]*)"/g)].map(m => m[1]), ['Alamo Square', 'dolores park', "Fisherman&#x27;s Wharf &amp; Pier 39", 'Ocean Beach']);
+	assert.ok(html.includes('<li><a class="mg-place" href="/map?place=Ocean%20Beach" data-place="Ocean Beach">Ocean Beach</a></li>'));
+	assert.ok(html.includes('>Fisherman&#x27;s Wharf &amp; Pier 39</a>'), 'names are escaped');
+	assert.ok(!placeListHtml([{ name: '<b>x</b>' }]).includes('<b>'), 'no markup from a name');
+	assert.equal(placeListHtml([]), '');
 });
