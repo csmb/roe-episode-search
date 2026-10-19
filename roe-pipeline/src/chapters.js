@@ -155,6 +155,16 @@ export function cleanChapters(raw, { blocks, durationMs, guestStartMs = null }) 
   return kept;
 }
 
+// "Interview with Erin Fong - Part 2", "Ferry Building history part 3"
+const NUMBERED = /\bpart \d+\)?\s*$/i;  // at the end, as GPT writes them (not "Part 1 of the show")
+
+/** Of two usable answers: ten or more chapters, then fewer numbered titles, then less talk in its longest chapter. */
+function better(a, b) {
+  if (a.enough !== b.enough) return a.enough;
+  if (a.numbered !== b.numbered) return a.numbered < b.numbered;
+  return a.talkMs < b.talkMs;
+}
+
 /**
  * The chapter holding the most talk (its blocks, to the next chapter or the show's
  * end): { start_ms, title, talkMs }. A stretch of music has no lines, so no talk.
@@ -229,12 +239,16 @@ export async function composeChapters({ episodeId, segments, durationMs, guests 
           : `That gives ${n} usable chapters (they have to be at least 2 minutes apart, none in the last 2 minutes of the show). Give the whole list again with 12 to 18, in every part that has talk.`);
         continue;
       }
-      // The better answer: ten or more chapters first, then the least talk in one chapter
+      // The better answer: ten or more chapters first, then no numbered titles, then the least talk in one chapter
       const long = longestTalk(chapters, blocks, durationMs);
-      const candidate = { chapters, enough: n >= MIN_CHAPTERS, talkMs: long.talkMs };
-      if (!best || candidate.enough > best.enough || (candidate.enough === best.enough && candidate.talkMs < best.talkMs)) best = candidate;
+      const numbered = chapters.filter(c => NUMBERED.test(c.title)).map(c => c.title);
+      const candidate = { chapters, enough: n >= MIN_CHAPTERS, numbered: numbered.length, talkMs: long.talkMs };
+      if (!best || better(candidate, best)) best = candidate;
       if (!candidate.enough) {
         messages = askAgain(`That gives ${n} usable chapters (they have to be at least 2 minutes apart, none in the last 2 minutes of the show). Give the whole list again with 12 to 18, in every part that has talk.`);
+      } else if (numbered.length > 0) {
+        // The prompt forbids it, and GPT still did it in 21 of 523 shows (2026-10-18)
+        messages = askAgain(`${numbered.map(t => `"${t}"`).join(', ')} number the parts of one conversation. Give the whole list again, with each chapter titled by what is talked about in it.`);
       } else if (long.talkMs >= MAX_TALK_MS) {
         messages = askAgain(`"${long.title}" (${clock(long.start_ms)}) holds ${Math.round(long.talkMs / 60_000)} minutes of talk in one chapter. Give the whole list again, with that stretch divided into chapters too.`);
       } else {

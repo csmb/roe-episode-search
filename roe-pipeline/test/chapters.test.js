@@ -249,6 +249,18 @@ describe('composeChapters', () => {
     expect((await composeChapters(input, 'sk-test', { fetchImpl })).chapters).toHaveLength(11);
   });
 
+  it('asks again when titles number the parts of one conversation, and keeps the answer that doesn\'t', async () => {
+    const numbered = () => [...every(9, 10), ...[1, 2, 3].map(i => ({ start: clock(at(90 + i * 6)), title: `Interview with Erin Fong - Part ${i}` }))];
+    const fetchImpl = stub(chat(numbered()), chat(every(12, 10)));
+    const out = await composeChapters(input, 'sk-test', { fetchImpl });
+    expect(out.chapters.some(c => c.title.includes('Erin Fong'))).toBe(false);
+    expect(fetchImpl.calls[1].body.messages[3].content).toContain('"Interview with Erin Fong - Part 1", "Interview with Erin Fong - Part 2"');
+    expect(fetchImpl.calls[1].body.messages[3].content).toContain('number the parts of one conversation');
+    // Numbered again: the first answer is kept rather than nothing
+    const again = stub(chat(numbered()), chat(numbered()));
+    expect((await composeChapters(input, 'sk-test', { fetchImpl: again })).chapters).toHaveLength(12);
+  });
+
   it('gives up for good after two bad answers, saying why and what they cost', async () => {
     const fetchImpl = stub(chat(every(4, 10)), chat(every(25, 4)));
     const err = await composeChapters(input, 'sk-test', { fetchImpl }).catch(e => e);
