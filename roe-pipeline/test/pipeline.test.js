@@ -190,7 +190,7 @@ describe('a whole run', () => {
     await drain(t);
     const status = await t.status();
     expect(status.status).toBe('completed');
-    expect(status.warnings).toEqual([expect.objectContaining({ step: 'chapters', message: 'Skipped: No chapters: 1 usable chapters, not 10–20 (asked twice)' })]);
+    expect(status.warnings).toEqual([expect.objectContaining({ step: 'chapters', message: 'Skipped: No chapters: 1 usable chapters, not 5–20 (asked twice)' })]);
     expect(t.fetch.calls.filter(c => c.kind === 'chapters')).toHaveLength(2);
     expect(t.env.DB.rows('SELECT chapters FROM episodes')).toEqual([{ chapters: null }]);
     expect(t.env.DB.rows('SELECT detail FROM ingest_log')[0].detail).toContain('Chapters skipped (No chapters');

@@ -302,7 +302,7 @@ characters and end) the one it was made from, then checks. Details: README, "New
 repaired episodes".
 
 ### Chapters
-Every episode card has a "Chapters" list: 10–20 times and titles, and a tap plays the show from there. They're in
+Every episode card has a "Chapters" list: about 10–20 times and titles (at least 5), and a tap plays the show from there. They're in
 `episodes.chapters` (JSON `[{"start_ms": 0, "title": "…"}, …]`, NULL = none yet), made by GPT-4o-mini from the
 transcript in ~30-second blocks (`roe-pipeline/src/chapters.js`: snapped to a block start, the first at 0:00, 2+
 minutes apart, the interview chapter on `guest_start_ms`; a thin transcript gets none). New shows get them from the

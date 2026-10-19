@@ -21,7 +21,8 @@ import { apiError, PermanentError, TIMEOUT_MS } from './limits.js';
 export const CHAPTERS_MODEL = 'gpt-4o-mini';
 export const CHAPTERS_REPLY_TOKENS = 1200;
 export const BLOCK_MS = 30_000;
-export const MIN_CHAPTERS = 10;
+export const MIN_CHAPTERS = 10;  // a target: fewer gets one more request, and is kept if that's no better
+export const FLOOR_CHAPTERS = 5; // fewer than this is no list at all (the owner: "nine chapters is ok", 2026-10-18)
 export const MAX_CHAPTERS = 20;
 export const MIN_GAP_MS = 2 * 60_000;
 export const INTERVIEW_SNAP_MS = 2 * 60_000;
@@ -218,24 +219,27 @@ export async function composeChapters({ episodeId, segments, durationMs, guests 
         continue;
       }
       const chapters = cleanChapters(parsed?.chapters, { blocks, durationMs, guestStartMs });
-      if (chapters.length < MIN_CHAPTERS || chapters.length > MAX_CHAPTERS) {
-        problem = `${chapters.length} usable chapters, not ${MIN_CHAPTERS}–${MAX_CHAPTERS}`;
-        // Asked the same way again, GPT gave about the same count (2026-10-18): say what was wrong
-        messages = [...first, { role: 'assistant', content: choice.message.content }, {
-          role: 'user',
-          content: chapters.length > MAX_CHAPTERS
-            ? `That gives ${chapters.length} chapters, more than ${MAX_CHAPTERS}. Give the whole list again with 12 to 18.`
-            : `That gives ${chapters.length} usable chapters (they have to be at least 2 minutes apart, none in the last 2 minutes of the show). Give the whole list again with 12 to 18, in every part that has talk.`,
-        }];
+      const n = chapters.length;
+      // Asked the same way again, GPT gave about the same answer (2026-10-18): quote it and say what was wrong
+      const askAgain = content => [...first, { role: 'assistant', content: choice.message.content }, { role: 'user', content }];
+      if (n < FLOOR_CHAPTERS || n > MAX_CHAPTERS) {
+        problem = `${n} usable chapters, not ${FLOOR_CHAPTERS}–${MAX_CHAPTERS}`;
+        messages = askAgain(n > MAX_CHAPTERS
+          ? `That gives ${n} chapters, more than ${MAX_CHAPTERS}. Give the whole list again with 12 to 18.`
+          : `That gives ${n} usable chapters (they have to be at least 2 minutes apart, none in the last 2 minutes of the show). Give the whole list again with 12 to 18, in every part that has talk.`);
         continue;
       }
+      // The better answer: ten or more chapters first, then the least talk in one chapter
       const long = longestTalk(chapters, blocks, durationMs);
-      if (!best || long.talkMs < best.talkMs) best = { chapters, talkMs: long.talkMs };
-      if (long.talkMs < MAX_TALK_MS) break;
-      messages = [...first, { role: 'assistant', content: choice.message.content }, {
-        role: 'user',
-        content: `"${long.title}" (${clock(long.start_ms)}) holds ${Math.round(long.talkMs / 60_000)} minutes of talk in one chapter. Give the whole list again, with that stretch divided into chapters too.`,
-      }];
+      const candidate = { chapters, enough: n >= MIN_CHAPTERS, talkMs: long.talkMs };
+      if (!best || candidate.enough > best.enough || (candidate.enough === best.enough && candidate.talkMs < best.talkMs)) best = candidate;
+      if (!candidate.enough) {
+        messages = askAgain(`That gives ${n} usable chapters (they have to be at least 2 minutes apart, none in the last 2 minutes of the show). Give the whole list again with 12 to 18, in every part that has talk.`);
+      } else if (long.talkMs >= MAX_TALK_MS) {
+        messages = askAgain(`"${long.title}" (${clock(long.start_ms)}) holds ${Math.round(long.talkMs / 60_000)} minutes of talk in one chapter. Give the whole list again, with that stretch divided into chapters too.`);
+      } else {
+        break;
+      }
     }
     if (best) return { chapters: best.chapters, attempts: asked, promptTokens, replyTokens };
     throw new PermanentError(`No chapters: ${problem} (asked twice)`);
