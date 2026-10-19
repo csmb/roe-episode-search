@@ -122,7 +122,7 @@ test('one episode: a thin one asks nothing; a busy OpenAI is asked again; two ba
 
 	const few = await makeChapters(eps.get(A), linesOf(db, A), { apiKey: 'sk-test', fetchImpl: stub(chat(every(3, 10))), log: quiet });
 	assert.equal(few.status, 'failed');
-	assert.equal(few.error, 'No chapters: 3 usable chapters, not 5–20 (asked twice)');
+	assert.equal(few.error, 'No chapters: 3 usable chapters, not 9–20 (asked twice)');
 	assert.ok(few.usd > 0, 'the two answers are paid for');
 	assert.equal(few.stopRun, undefined);
 

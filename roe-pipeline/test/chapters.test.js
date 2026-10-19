@@ -236,6 +236,12 @@ describe('composeChapters', () => {
     expect(many.calls[1].body.messages[3].content).toContain('That gives 25 chapters, more than 20');
   });
 
+  it('never keeps fewer than nine chapters: eight twice is no list (the owner\'s floor)', async () => {
+    const err = await composeChapters(input, 'sk-test', { fetchImpl: stub(chat(every(8, 10)), chat(every(8, 12))) }).catch(e => e);
+    expect(err.permanent).toBe(true);
+    expect(err.message).toBe('No chapters: 8 usable chapters, not 9–20 (asked twice)');
+  });
+
   it('keeps a show\'s nine chapters when asking again gives no more: ten is a target, not a floor', async () => {
     const fetchImpl = stub(chat(every(9, 10)), chat(every(9, 12)));
     const out = await composeChapters(input, 'sk-test', { fetchImpl });
@@ -262,10 +268,10 @@ describe('composeChapters', () => {
   });
 
   it('gives up for good after two bad answers, saying why and what they cost', async () => {
-    const fetchImpl = stub(chat(every(4, 10)), chat(every(25, 4)));
+    const fetchImpl = stub(chat(every(8, 10)), chat(every(25, 4)));
     const err = await composeChapters(input, 'sk-test', { fetchImpl }).catch(e => e);
     expect(err.permanent).toBe(true);
-    expect(err.message).toBe('No chapters: 25 usable chapters, not 5–20 (asked twice)');
+    expect(err.message).toBe('No chapters: 25 usable chapters, not 9–20 (asked twice)');
     expect(err.usage).toEqual({ promptTokens: 54_000, replyTokens: 1_000 });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
