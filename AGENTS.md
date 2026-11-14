@@ -21,6 +21,7 @@ roe-episode-search/
 │   │   └── vendor/            # Leaflet 1.9.4 and Fuse 7.0.0, served by the Worker (versioned names, cached for good)
 │   └── public/                # Static files, answered without running the Worker (Workers static assets)
 │       ├── _headers           # Their headers: the globe's files kept for good, framed by this site only
+│       ├── favicon.ico, icon-192.png, apple-touch-icon.png  # The site's icon (Noto Emoji's ☕, Apache 2.0); real files so Google shows it
 │       └── globe/             # Tiny SF's globe page + three.js, copied in by scripts/sync-globe.sh (versioned names)
 ├── roe-pipeline/              # Cloudflare Worker — serverless episode processing
 │   └── src/

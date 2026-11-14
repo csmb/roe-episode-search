@@ -5,7 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Roll Over Easy</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>">
+<!-- What Google shows for the site: the text under the title, and the site's name in place of "rollovereasy.org" -->
+<meta name="description" content="Roll Over Easy is a radio show all about starting your day off right, from under the covers to after coffee every Thursday morning, only on BFF.fm.">
+<meta property="og:site_name" content="Roll Over Easy">
+<link rel="canonical" href="https://rollovereasy.org/"><!-- shared links (/?episode=…) are this same page -->
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "Roll Over Easy", "url": "https://rollovereasy.org/"}</script>
+<!-- The icon (public/): the ☕ from Noto Emoji, github.com/googlefonts/noto-emoji, Apache License 2.0 -->
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())); // none of these pages uses one; clear any that another local project left on this origin</script>
 <script type="module" src="/mini-globe.js"></script>
 <script type="module" src="/chapters.js"></script>

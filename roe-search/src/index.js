@@ -333,8 +333,10 @@ async function handleRequest(request, env) {
 		});
 	}
 	if (url.pathname === '/robots.txt') {
-		// Keep all crawlers out, as decided in March (df892fc).
-		return new Response('User-agent: *\nDisallow: /\n', {
+		// Search engines are welcome (the owner's call, Nov 2026; March's block-all rule is gone).
+		// On rollovereasy.org, Cloudflare's managed robots.txt puts its own section above
+		// this one, which keeps the AI-training crawlers out.
+		return new Response('User-agent: *\nAllow: /\n', {
 			headers: { 'Content-Type': 'text/plain; charset=utf-8' },
 		});
 	}

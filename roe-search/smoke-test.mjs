@@ -4,13 +4,13 @@
  * checks the fields they read, so a deploy that silently drops a route (as
  * 34357ed did in April) fails loudly. A few checks also pin behaviour: search
  * ranking, On This Day (today's Pacific date, and the fallback), /latest
- * skipping unfinished episodes, the header photo and the Leaflet and Fuse files
- * the pages use, the mini-maps' script (/mini-globe.js: re-checked each visit,
- * framing the map's globe), the map's globe and its three.js modules, the .m4a audio path
- * (the oldest show) with its validators, the map's cache header, and the http
- * and www redirects with HSTS. Read-only; 38 requests (35 against another
- * address), and one more with ADMIN_PASSWORD set (search ranking needs the
- * admin password).
+ * skipping unfinished episodes, the header photo, the site's icon files and the
+ * Leaflet and Fuse files the pages use, the mini-maps' script (/mini-globe.js:
+ * re-checked each visit, framing the map's globe), the map's globe and its three.js
+ * modules, the .m4a audio path (the oldest show) with its validators, the map's cache
+ * header, robots.txt letting Google in, and the http and www redirects with HSTS.
+ * Read-only; 41 requests (38 against another address), and one more with
+ * ADMIN_PASSWORD set (search ranking needs the admin password).
  *
  *   npm run smoke                 # https://rollovereasy.org
  *   node smoke-test.mjs http://roe.localhost:8791
@@ -70,6 +70,17 @@ else {
 			: res.headers.get('content-type') !== 'image/webp' ? `content-type ${res.headers.get('content-type')}`
 			: !(body?.byteLength > 0 && body.byteLength < 60 * 1024) ? `${body?.byteLength} bytes, expected under 60 KB` : null);
 }
+// The site's icon (static files in public/): Google shows it in search results only if it can fetch
+// it from a real address, so every page links the same three files and each one answers as an image.
+const icons = new Set([...Object.values(pages).join('\n').matchAll(/<link rel="(?:icon|apple-touch-icon)" href="([^"]+)"/g)].map(m => m[1]));
+const expectedIcons = ['/favicon.ico', '/icon-192.png', '/apple-touch-icon.png'];
+if (icons.size !== 3 || !expectedIcons.every(p => icons.has(p))) failures.push(`icons: the pages link ${[...icons].join(', ') || 'none'}, expected ${expectedIcons.join(', ')}`);
+for (const path of expectedIcons) {
+	await check(`icon ${path}`, path, (res, body) =>
+		res.status !== 200 ? `status ${res.status}`
+			: !/^image\//.test(res.headers.get('content-type') || '') ? `content-type ${res.headers.get('content-type')}`
+			: !(body?.byteLength > 0) ? 'empty' : null);
+}
 // Leaflet and Fuse, served by the Worker for the map pages (no CDN), each the bytes its page's
 // integrity hash names: a file changed without a new name would be refused by browsers, and kept for a year
 const vendor = new Map([
@@ -112,8 +123,30 @@ else {
 }
 // The mini-maps' hidden globe is the copy the map page frames (scripts/sync-globe.sh points both at it).
 if (globePath && !miniGlobe.includes(`'${globePath}?embed'`)) failures.push(`mini-globe script: doesn't load ${globePath}, the map page's globe`);
-await check('robots.txt', '/robots.txt', (res, body) =>
-	res.status !== 200 ? `status ${res.status}` : !/Disallow: \//.test(body) ? 'does not block crawlers' : null);
+// Search engines may crawl the site (the owner's call, Nov 2026): no group that applies to Googlebot
+// (its own, or "*") disallows everything. On rollovereasy.org, Cloudflare's managed section comes
+// first and blocks only the AI-training crawlers; it lives in the dashboard, not here, so the live
+// file must still keep GPTBot out.
+await check('robots.txt', '/robots.txt', (res, body) => {
+	if (res.status !== 200) return `status ${res.status}`;
+	const blocking = [], aiBlocked = [];
+	let agents = [], inRules = false;
+	for (const raw of String(body).split('\n')) {
+		const field = raw.replace(/#.*/, '').trim().match(/^([\w-]+)\s*:\s*(.*)$/);
+		if (!field) continue;
+		const [key, value] = [field[1].toLowerCase(), field[2].trim()];
+		if (key === 'user-agent') {
+			if (inRules) [agents, inRules] = [[], false];
+			agents.push(value.toLowerCase());
+		} else {
+			inRules = true;
+			if (key === 'disallow' && value === '/' && agents.some(a => a === '*' || a === 'googlebot')) blocking.push(agents.join(', '));
+			if (key === 'disallow' && value === '/' && agents.includes('gptbot')) aiBlocked.push('gptbot');
+		}
+	}
+	return blocking.length ? `keeps Googlebot out (User-agent: ${blocking.join('; ')})`
+		: BASE === 'https://rollovereasy.org' && !aiBlocked.length ? "lets GPTBot in: Cloudflare's managed robots.txt (AI crawlers) is off" : null;
+});
 // Only rollovereasy.org answers http and www (with a redirect to https://rollovereasy.org) and sends HSTS.
 if (BASE === 'https://rollovereasy.org') {
 	for (const [name, from] of [['http redirects to https', 'http://rollovereasy.org/episodes?x=1'], ['www redirects to the apex', 'https://www.rollovereasy.org/episodes?x=1']]) {

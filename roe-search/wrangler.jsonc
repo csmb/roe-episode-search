@@ -78,15 +78,15 @@
   // The map page's globe: Tiny SF's page (2.7 MB) and three.js, copied in by
   // scripts/sync-globe.sh. Too big for the Worker's bundle, so they're static
   // files, answered without running the Worker (headers in public/_headers).
-  // Only /globe/* is: every other path runs the Worker first, so a file that
-  // ever lands elsewhere in public/ can't stand in for a route (the admin API,
-  // the rate limits). "none": serve tiny-sf-<commit>.html under that name, not
-  // redirected to a name without .html.
+  // Only /globe/* and the site's three icon files are: every other path runs the
+  // Worker first, so a file that ever lands elsewhere in public/ can't stand in
+  // for a route (the admin API, the rate limits). "none": serve
+  // tiny-sf-<commit>.html under that name, not redirected to a name without .html.
   "assets": {
     "directory": "./public",
     "html_handling": "none",
     "not_found_handling": "none",
-    "run_worker_first": ["/*", "!/globe/*"]
+    "run_worker_first": ["/*", "!/globe/*", "!/favicon.ico", "!/icon-192.png", "!/apple-touch-icon.png"]
   },
   "rules": [
     // The pages, Leaflet and Fuse, and the cards' scripts (mini-maps, chapters): imported as text and
