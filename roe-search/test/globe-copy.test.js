@@ -56,10 +56,21 @@ test('the globe still exposes everything mini-globe.js borrows, and says when it
 
 test("a frame still ends with the overlay pass, drawn to the screen, which is when mini-globe.js copies it", () => {
 	assert.match(globe, /^const OVERLAY = 1;$/m);
-	assert.ok(globe.includes([
-		'  camera.layers.set(OVERLAY); renderer.autoClear = false;   // then the fog and the overlays, over the ink (see OVERLAY)',
-		'  renderer.render(scene, camera);',
-		'  renderer.autoClear = true; camera.layers.set(0);',
-		'}',
-	].join('\n')), "frame()'s last pass changed");
+	// The code, not its comment: the comment changed when the globe lost its ink (Tiny SF 8f82118) and the pass didn't.
+	assert.match(globe, new RegExp([
+		'^  camera\\.layers\\.set\\(OVERLAY\\); renderer\\.autoClear = false;.*',
+		'  renderer\\.render\\(scene, camera\\);',
+		'  renderer\\.autoClear = true; camera\\.layers\\.set\\(0\\);',
+		'\\}',
+	].join('\\n'), 'm'), "frame()'s last pass changed");
+});
+
+test("the mini-maps' sky is the globe's day sky (mini-globe.js copies it behind each picture)", () => {
+	const vars = Object.fromEntries([...globe.matchAll(/^\s*(--sky-(?:hi|lo)): (#[0-9a-f]{6});/gm)].map(m => [m[1], m[2]]));
+	const sky = globe.match(/^#sky \{[^}]*background: (radial-gradient\([^;]*\));/m)?.[1]
+		?.replace(/var\((--sky-(?:hi|lo))\)/g, (_, v) => vars[v]);
+	assert.ok(sky && !sky.includes('var('), "the globe's #sky gradient or its --sky-hi / --sky-lo is gone");
+	assert.equal(mini.match(/^\.mg \{[^}]*background: (radial-gradient\([^;]*\));/m)?.[1], sky, "the mini-maps' .mg sky differs from the globe's #sky");
+	const dots = /^#sky::after \{[^}]*background-image: none;/m.test(globe);
+	assert.equal(/^\.mg::before \{/m.test(mini), !dots, dots ? 'the globe dropped its day-sky dots; the mini-maps still draw them' : 'the globe has day-sky dots; the mini-maps lost theirs');
 });

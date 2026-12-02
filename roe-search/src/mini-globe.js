@@ -118,7 +118,7 @@ export function placeListHtml(places) {
 
 // ---------- In the browser ----------
 
-const GLOBE_SRC = '/globe/tiny-sf-caecccf.html?embed';   // scripts/sync-globe.sh points this at the newest copy
+const GLOBE_SRC = '/globe/tiny-sf-332b53a.html?embed';   // scripts/sync-globe.sh points this at the newest copy
 // The flat-map fallback's library, loaded only when a card needs it (smoke-test.mjs checks these hashes).
 const LEAFLET_FILES = [
 	['/vendor/leaflet-1.9.4.css', 'sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H'],
@@ -142,9 +142,7 @@ const LIVE_GAP = 0.15;         // … and how much more of it must be drawn on t
 
 const CSS = `
 .mg { position: relative; overflow: hidden; container-type: size;
-	background: radial-gradient(130% 95% at 50% 108%, #ffe6ad 0%, #ffd3de 20%, #a6e0ff 50%, #4fb4f2 100%); }
-.mg::before { content: ''; position: absolute; inset: 0;
-	background-image: radial-gradient(rgba(255,255,255,.3) 1.3px, transparent 1.9px); background-size: 11px 11px; }
+	background: radial-gradient(130% 95% at 50% 108%, #f3e6cf 0%, #e9e4da 22%, #bcd6ea 52%, #8fbfe0 100%); }   /* the globe's day sky, #sky (test/globe-copy.test.js) */
 /* The picture with its spots and tip, as one box of the picture's shape covering the card: a card that has changed
    shape since crops the picture, and the spots move with it. */
 .mg-stage { position: absolute; left: 50%; top: 50%; translate: -50% -50%; aspect-ratio: var(--ar);
