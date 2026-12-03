@@ -118,7 +118,7 @@ export function placeListHtml(places) {
 
 // ---------- In the browser ----------
 
-const GLOBE_SRC = '/globe/tiny-sf-332b53a.html?embed';   // scripts/sync-globe.sh points this at the newest copy
+const GLOBE_SRC = '/globe/tiny-sf-8ee6497.html?embed';   // scripts/sync-globe.sh points this at the newest copy
 // The flat-map fallback's library, loaded only when a card needs it (smoke-test.mjs checks these hashes).
 const LEAFLET_FILES = [
 	['/vendor/leaflet-1.9.4.css', 'sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H'],

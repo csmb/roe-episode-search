@@ -74,3 +74,8 @@ test("the mini-maps' sky is the globe's day sky (mini-globe.js copies it behind 
 	const dots = /^#sky::after \{[^}]*background-image: none;/m.test(globe);
 	assert.equal(/^\.mg::before \{/m.test(mini), !dots, dots ? 'the globe dropped its day-sky dots; the mini-maps still draw them' : 'the globe has day-sky dots; the mini-maps lost theirs');
 });
+
+test("the map credits what the globe is drawn from (its own credit line hides when framed)", () => {
+	const credits = map.match(/<div class="globe-credits">([\s\S]*?)<\/div>/)?.[1] ?? '';
+	for (const who of ['OpenStreetMap', 'Elevation: USGS / Mapzen', 'Roofs: USDA NAIP']) assert.ok(credits.includes(who), `the map's credit line is missing ${who}`);
+});
