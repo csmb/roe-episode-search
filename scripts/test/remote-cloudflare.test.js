@@ -142,6 +142,19 @@ test('a write or Workers AI call only gets the tries that fit in its budget, so 
 	}
 });
 
+test('a 400, 401, 403, 404 or 413 is permanent, so a bad token fails at once instead of after 21 minutes of retries', async () => {
+	const cf = stand();
+	for (const status of [400, 401, 403, 404, 413]) {
+		cf.failNext(status);
+		const err = await remoteAI().run('@cf/baai/bge-base-en-v1.5', { text: ['hi'] }).catch((e) => e);
+		assert.equal(err.permanent, true, `${status}`);
+		assert.match(err.message, new RegExp(`Workers AI error ${status}`));
+	}
+	cf.failNext(503, 503, 503);
+	const busy = await remoteAI().run('@cf/baai/bge-base-en-v1.5', { text: ['hi'] }).catch((e) => e);
+	assert.notEqual(busy.permanent, true);
+});
+
 test('remoteAI({ budgetMs, requestMs }) gives a long call the time it was given', async () => {
 	const cf = stand();
 	// The API answers after 300 ms (a Whisper chunk takes a minute or more)

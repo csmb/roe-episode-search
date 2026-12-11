@@ -1,6 +1,6 @@
 /**
  * Pure MPEG audio frame parsing helpers, used by transcribe.js to slice mp3
- * files on frame boundaries before sending chunks to OpenAI Whisper, and by
+ * files on frame boundaries before sending chunks to Whisper on Workers AI, and by
  * mp3-join.js to join a split show's parts.
  *
  * No I/O. No Worker globals. Operates only on Uint8Array.

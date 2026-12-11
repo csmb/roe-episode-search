@@ -10,7 +10,7 @@
  * never has to fit in one alarm's 15 minutes, and a crash costs one chunk.
  */
 
-import { cleanSegments, dropRepeatedLines, findLoops, applyWordCorrections, isBareWebAddress, isMostlyNonLatin, isPromptEcho, isSubtitleCredit } from './clean-segments.js';
+import { cleanSegments, dropRepeatedLines, findLoops, applyWordCorrections, hasInternalLoop, isBareWebAddress, isMostlyNonLatin, isPromptEcho, isSubtitleCredit } from './clean-segments.js';
 import { pickChunkSlice } from './mp3-frames.js';
 import { fillGaps, retryHole, findBoundaryHole, findGaps, MIN_GAP_MS } from './gap-retry.js';
 import { splitLongLine } from './split-lines.js';
@@ -152,15 +152,19 @@ function retryWhisper(ai, deadline) {
   };
 }
 
+// A multiple of 3, so each piece's base64 ends without padding and the pieces join cleanly
+const BASE64_PIECE = 0x7FFE;
+
 /**
  * Base64 for Workers AI's `audio` input. The Worker has no Buffer (no
- * nodejs_compat), and String.fromCharCode takes a limited number of arguments,
- * so the bytes go through btoa in pieces.
+ * nodejs_compat). Each piece is encoded on its own, so the whole chunk never
+ * exists as one binary string: a 320 kbps chunk is 14 MB, and the Worker has
+ * 128 MB in all.
  */
 export function toBase64(bytes) {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
+  const pieces = [];
+  for (let i = 0; i < bytes.length; i += BASE64_PIECE) pieces.push(btoa(String.fromCharCode(...bytes.subarray(i, i + BASE64_PIECE))));
+  return pieces.join('');
 }
 
 // Workers AI errors (developers.cloudflare.com/workers-ai/platform/errors/) that a
@@ -194,9 +198,11 @@ export async function transcribeChunk(chunkBytes, ai, timeOffsetSec, { timeoutMs
     // The binding takes no AbortSignal, so the time limit is a race
     data = await withTimeout(ai.run(WHISPER_MODEL, input), timeoutMs, 'Workers AI Whisper');
   } catch (err) {
-    const message = String(err?.message ?? err);
-    if (PERMANENT_AI_ERRORS.test(message)) throw new PermanentError(`Workers AI Whisper: ${message.slice(0, 500)}`);
-    throw err;
+    // Cut to 500 characters: the message is kept in the run's state and sent in the owner's notice
+    const message = String(err?.message ?? err).slice(0, 500);
+    const text = message.startsWith('Workers AI Whisper') ? message : `Workers AI Whisper: ${message}`;
+    if (PERMANENT_AI_ERRORS.test(message)) throw new PermanentError(text);
+    throw new Error(text);
   }
   const duration = data?.transcription_info?.duration;
   // Without it the next chunk would start at this one's start, on top of it
@@ -213,6 +219,9 @@ export async function transcribeChunk(chunkBytes, ai, timeOffsetSec, { timeoutMs
     // silence or music ("Thank you for watching."). The same test Whisper's own
     // decoder uses to call a stretch silent.
     if (seg.no_speech_prob > NO_SPEECH_PROB_MAX && seg.avg_logprob < AVG_LOGPROB_MIN) continue;
+    // A phrase looping inside the segment: judged on the whole segment, since
+    // the split pieces would each be too short for cleanSegments to see it
+    if (hasInternalLoop(text)) continue;
     // A segment repeating one of the last few (Whisper stuck on a lyric) is
     // dropped here, so fillGaps sees the stretch as a hole and retries it instead
     // of treating the loop as speech. Checked on Whisper's whole segment, before

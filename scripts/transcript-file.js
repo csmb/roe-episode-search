@@ -1,6 +1,6 @@
 /**
  * The transcript files in transcripts/ (<episode-id>.json), written the same
- * way by both engines: whisper.cpp (process-episode.js) and OpenAI
+ * way by both engines: whisper.cpp (process-episode.js) and Workers AI
  * (transcribe.js).
  *
  * - Spelling fixes and loop removal happen before the file is saved, so the

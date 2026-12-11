@@ -49,6 +49,25 @@ describe('splitLongLine', () => {
     expect(pieces[0]).toEqual({ start_ms: 0, end_ms: 6200, text: 'w1 w2 w3 w4 w5 w6 w7' });
   });
 
+  it('keeps the line whole when a word time is missing, not a number, out of order or far outside the line', () => {
+    const base = run(24, 1000);
+    const line = lineOf(base);
+    const broken = [
+      base.map((x, i) => (i === 5 ? { ...x, end_ms: NaN } : x)),
+      base.map((x, i) => (i === 5 ? { ...x, start_ms: undefined } : x)),
+      base.map((x, i) => (i === 5 ? { ...x, start_ms: 20_000, end_ms: 21_000 } : x)),
+      base.map((x, i) => (i === 5 ? { ...x, start_ms: 90_000, end_ms: 91_000 } : x)),
+      base.map((x, i) => (i === 5 ? { ...x, end_ms: Infinity } : x)),
+    ];
+    for (const words of broken) expect(splitLongLine(line, words)).toEqual([line]);
+  });
+
+  it('keeps the line whole when a word is not text', () => {
+    const words = run(24, 1000).map((x, i) => (i === 3 ? { ...x, word: 4 } : x));
+    const line = { start_ms: 0, end_ms: 24_000, text: 'A line Workers AI gave a broken word for.' };
+    expect(splitLongLine(line, words)).toEqual([line]);
+  });
+
   it('never makes a piece that ends where it starts', () => {
     const words = run(11, 1000, { mark: i => (i === 11 ? '.' : '') });
     words.push(w(' Yeah', 11_000, 11_000)); // a zero-length last word, alone after the full stop

@@ -11,6 +11,9 @@
  */
 
 export const MAX_LINE_MS = 10_000;
+// How far a word may sit outside its line. Workers AI's words sat at most
+// 0.34 s outside their segment across all of 2026-11-19 (20,498 words).
+const WORD_SLACK_MS = 1_000;
 
 // How good a place to cut a word's end is: 2 after . ? !, 1 after , ; :, else 0
 function punctuation(word) {
@@ -41,15 +44,27 @@ function bisect(ws, maxMs) {
   return [...bisect(ws.slice(0, best + 1), maxMs), ...bisect(ws.slice(best + 1), maxMs)];
 }
 
+// Word times good enough to cut at: text, finite, in order, inside the line
+function usable(line, words) {
+  let prev = -Infinity;
+  for (const w of words) {
+    if (typeof w?.word !== 'string' || !Number.isFinite(w.start_ms) || !Number.isFinite(w.end_ms) || w.end_ms < w.start_ms) return false;
+    if (w.start_ms < prev || w.start_ms < line.start_ms - WORD_SLACK_MS || w.end_ms > line.end_ms + WORD_SLACK_MS) return false;
+    prev = w.start_ms;
+  }
+  return true;
+}
+
 /**
  * @param {{start_ms: number, end_ms: number, text: string}} line
  * @param {Array<{word: string, start_ms: number, end_ms: number}>} words - the line's words in order,
  *   absolute ms, each with the leading space Workers AI gives it
  * @param {number} [maxMs]
  * @returns {Array<{start_ms: number, end_ms: number, text: string}>} the line itself when it is
- *   maxMs or shorter or has fewer than two words; otherwise pieces of at most maxMs where the words allow
+ *   maxMs or shorter, has fewer than two words, or its word times can't be trusted (missing, not
+ *   numbers, out of order, or outside the line); otherwise pieces of at most maxMs where the words allow
  */
 export function splitLongLine(line, words, maxMs = MAX_LINE_MS) {
-  if (line.end_ms - line.start_ms <= maxMs || !Array.isArray(words) || words.length < 2) return [line];
+  if (line.end_ms - line.start_ms <= maxMs || !Array.isArray(words) || words.length < 2 || !usable(line, words)) return [line];
   return bisect(words, maxMs);
 }

@@ -79,9 +79,10 @@ test('join parts and the site\'s part come from the worklist\'s words', () => {
 	assert.throws(() => sitePartNumber(''), /which part the site has/);
 });
 
-test('Workers AI costs $0.000513 a minute plus 4% for the gap retries', () => {
-	assert.equal(workersAiCost(120), 0.06);
-	assert.equal(workersAiCost(1000), 0.53);
+test('Workers AI costs $0.000513 a minute plus 4% for the gap retries, rounded up to the cent so --max-cost 0 means nothing paid', () => {
+	assert.equal(workersAiCost(120), 0.07);
+	assert.equal(workersAiCost(1000), 0.54);
+	assert.equal(workersAiCost(5), 0.01);
 	assert.equal(workersAiCost(0), 0);
 });
 

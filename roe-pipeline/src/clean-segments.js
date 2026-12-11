@@ -239,7 +239,7 @@ export function findLoops(segments) {
 /**
  * Detect internal looping: a phrase of 3-8 words repeating 4+ times consecutively.
  */
-function hasInternalLoop(text) {
+export function hasInternalLoop(text) {
   const words = text.toLowerCase().split(/\s+/);
   if (words.length < 12) return false;
 

@@ -16,7 +16,7 @@
  * has no local copy, so they could only reach production. Reads are allowed.
  */
 
-import { TIMEOUT_MS as PIPELINE_TIMEOUT_MS } from '../roe-pipeline/src/limits.js';
+import { TIMEOUT_MS as PIPELINE_TIMEOUT_MS, apiError } from '../roe-pipeline/src/limits.js';
 import { VECTORIZE_INDEX } from './lib.js';
 
 const TIMEOUT_MS = 60_000; // one request
@@ -79,8 +79,9 @@ async function call(what, url, init, { budgetMs = Infinity, requestMs = TIMEOUT_
 			await sleep(retryWait);
 			continue;
 		}
-		const limit = res.status === 429 ? ' (Cloudflare\'s API limit, 1,200 requests per 5 minutes: wait 5 minutes)' : '';
-		throw new Error(`${what} error ${res.status}${limit}: ${body}`);
+		if (res.status === 429) throw new Error(`${what} error 429 (Cloudflare's API limit, 1,200 requests per 5 minutes: wait 5 minutes): ${body}`);
+		// A 400, 401, 403, 404, 413 or 422 is permanent: a bad token or request won't get better with retries
+		throw apiError(what, res.status, body);
 	}
 }
 

@@ -94,7 +94,7 @@ The MP3 archive (661 files) is outside the repo, in iCloud Drive at
 |-----------|-------------|---------|-------|
 | **roe-search** | `roe-search/src/index.js` | Search frontend + API. Serves HTML pages, FTS5/semantic search, audio streaming, admin endpoints | D1, R2, Vectorize, Workers AI |
 | **roe-pipeline** | `roe-pipeline/src/index.js` | How new episodes arrive. R2 upload → queue → one Durable Object per show date, which waits 10 minutes for more parts, joins a show that came in parts, then runs transcribe → summary → seed → embed → guest-start → chapters → places → place quotes, with retries and resume | D1, R2, Vectorize, Workers AI, OpenAI |
-| **scripts** | `scripts/process-episode.js` | Local processing (whisper.cpp or OpenAI + ffmpeg). It imports roe-pipeline's code for transcription (OpenAI), cleaning and loops, file names, summaries, embeddings, interview times and chapters, so both pipelines give the same results; no places or place quotes (redo-places.js does those) | D1, R2, Vectorize, OpenAI |
+| **scripts** | `scripts/process-episode.js` | Local processing (whisper.cpp or Workers AI + ffmpeg). It imports roe-pipeline's code for transcription (Workers AI), cleaning and loops, file names, summaries, embeddings, interview times and chapters, so both pipelines give the same results; no places or place quotes (redo-places.js does those) | D1, R2, Vectorize, OpenAI |
 | **D1 database** | `schema.sql` | SQLite: episodes, transcript_segments, transcript_fts (FTS5), episode_guests, places, place_mentions, place_narratives, ingest_log | |
 | **R2 bucket** | `roe-audio` | Audio file storage. Public URL: `pub-e95bd2be3f9d4147b2955503d75e50c1.r2.dev` | |
 | **Vectorize** | `roe-transcripts` | 768-dim embeddings (cosine). Model: `@cf/baai/bge-base-en-v1.5` | |
@@ -177,7 +177,7 @@ phase 2 with `--local`, and keeps its `batch-progress.json` in `<dir>`. With `--
 ```
 node scripts/process-episode.js "/path/to/Roll Over Easy 2026-03-27.mp3"
 # Options: --episode-id ID, --force summary,guest-start,chapters (steps to redo), --skip transcribe,seed-db,
-#          --include-reviewed, --local (the local D1 copy), --engine whisper.cpp|openai,
+#          --include-reviewed, --local (the local D1 copy), --engine whisper.cpp|workers-ai,
 #          --no-gpu (whisper.cpp on the CPU), --accept-short (seed a transcript that stops early)
 ```
 whisper.cpp can hang for good while it starts the GPU (Metal) on this Mac, with no message. So

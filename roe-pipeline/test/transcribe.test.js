@@ -114,6 +114,35 @@ describe('transcribeChunk', () => {
     expect(isPermanent(busy)).toBe(false);
   });
 
+  it("cuts any Workers AI error to 500 characters, so it fits the run's stored state and the owner's notice", async () => {
+    const err = await transcribeChunk(new Uint8Array([1]), failingAI(`3040: Capacity temporarily exceeded. ${'x'.repeat(200_000)}`), 0).catch(e => e);
+    expect(err.message.length).toBeLessThanOrEqual(520);
+    expect(err.message).toContain('3040');
+    expect(isPermanent(err)).toBe(false);
+  });
+
+  it('keeps a long segment whole when its word times are missing or malformed', async () => {
+    const ai = fakeAI([
+      { start: 0, end: 24, text: ' One two three four.', words: [{ word: ' One', start: 0 }, { word: ' two', start: 6, end: 12 }, { word: ' three', start: 12, end: 18 }, { word: ' four.', start: 18, end: 24 }] },
+      { start: 24, end: 48, text: ' Five six.', words: [{ word: 5, start: 24, end: 36 }, { word: ' six.', start: 36, end: 48 }] },
+    ]);
+    const { segments } = await transcribeChunk(new Uint8Array([1]), ai, 0);
+    expect(segments).toEqual([
+      { start_ms: 0, end_ms: 24000, text: 'One two three four.' },
+      { start_ms: 24000, end_ms: 48000, text: 'Five six.' },
+    ]);
+  });
+
+  it('drops a segment that loops inside itself before splitting it (its pieces would each look fine)', async () => {
+    const list = Array(4).fill('and I said no no no').join(' ').split(' ');
+    const ai = fakeAI([
+      { start: 0, end: 16, text: ` ${list.join(' ')}`, words: words(list, 0, 16 / list.length) },
+      { start: 16, end: 18, text: ' Back to the show.' },
+    ]);
+    const { segments } = await transcribeChunk(new Uint8Array([1]), ai, 0);
+    expect(segments.map(s => s.text)).toEqual(['Back to the show.']);
+  });
+
   it('throws, worth retrying, when the answer has no duration', async () => {
     const ai = { run: vi.fn(async () => ({ segments: [{ start: 0, end: 4, text: 'Good morning!' }] })) };
     const err = await transcribeChunk(new Uint8Array([1]), ai, 0).catch(e => e);
@@ -128,5 +157,15 @@ describe('toBase64', () => {
     for (let i = 0; i < bytes.length; i += 65_536) crypto.getRandomValues(bytes.subarray(i, i + 65_536));
     expect(toBase64(bytes)).toBe(Buffer.from(bytes).toString('base64'));
     expect(toBase64(new Uint8Array([1, 2, 3]))).toBe('AQID');
+  });
+
+  it('never builds the whole chunk as one string (a 320 kbps chunk is 14 MB; the Worker has 128 MB)', () => {
+    const btoa = vi.spyOn(globalThis, 'btoa');
+    try {
+      toBase64(new Uint8Array(200_000));
+      expect(Math.max(...btoa.mock.calls.map(([text]) => text.length))).toBeLessThanOrEqual(0x8000);
+    } finally {
+      btoa.mockRestore();
+    }
   });
 });

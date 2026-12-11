@@ -251,9 +251,9 @@ export function planRow(row, { archiveDir = ARCHIVE_DIR, trialDir = path.join(tr
 	return plan;
 }
 
-/** Whisper's price for `minutes` of audio, with the gap retries' extra. */
+/** Whisper's price for `minutes` of audio, with the gap retries' extra, rounded up to the cent (so --max-cost 0 pays nothing). */
 export function workersAiCost(minutes) {
-	return Math.round(minutes * WHISPER_USD_PER_MIN * GAP_RETRY_SHARE * 100) / 100;
+	return Math.ceil(minutes * WHISPER_USD_PER_MIN * GAP_RETRY_SHARE * 100) / 100;
 }
 
 /** The minutes a Workers AI run of this episode still has to send (a saved partial run is resumed). */
