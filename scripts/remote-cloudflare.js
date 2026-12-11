@@ -52,8 +52,11 @@ function api() {
 	};
 }
 
-/** One API call, tried again on a 429, a 5xx or no answer; every try ends by `budgetMs` from the start. */
-async function call(what, url, init, { budgetMs = Infinity } = {}) {
+/**
+ * One API call, tried again on a 429, a 5xx or no answer; every try ends by
+ * `budgetMs` from the start, and each try by `requestMs` from its own start.
+ */
+async function call(what, url, init, { budgetMs = Infinity, requestMs = TIMEOUT_MS } = {}) {
 	const deadline = Date.now() + budgetMs;
 	for (let attempt = 1; ; attempt++) {
 		const retryWait = pacing.retryWaitsMs[attempt - 1];
@@ -61,7 +64,7 @@ async function call(what, url, init, { budgetMs = Infinity } = {}) {
 		await waitTurn();
 		let res;
 		try {
-			res = await fetch(url, { ...init, signal: AbortSignal.timeout(Math.max(1, Math.min(TIMEOUT_MS, deadline - Date.now()))) });
+			res = await fetch(url, { ...init, signal: AbortSignal.timeout(Math.max(1, Math.min(requestMs, deadline - Date.now()))) });
 		} catch (err) {
 			// No answer (the network, or the time limit)
 			if (!canRetry()) throw new Error(`${what} failed: ${err.message}`);
@@ -85,8 +88,12 @@ function refuseInTestRun(what) {
 	if (process.env.ROE_PERSIST_TO) throw new Error(`ROE_PERSIST_TO is set (a test run): refusing to ${what} production Vectorize`);
 }
 
-/** Like the Worker's env.AI: run(model, input) returns the model's result ({shape, data} for embeddings). */
-export function remoteAI() {
+/**
+ * Like the Worker's env.AI: run(model, input) returns the model's result ({shape, data} for embeddings).
+ * By default a call gets embeddings.js's time (pacing.budgetMs in all, 60 s a try); a Whisper chunk,
+ * which takes a minute or more, is given longer with `budgetMs` and `requestMs` (scripts/transcribe.js).
+ */
+export function remoteAI({ budgetMs, requestMs = TIMEOUT_MS } = {}) {
 	return {
 		async run(model, input) {
 			const { base, headers } = api();
@@ -94,7 +101,7 @@ export function remoteAI() {
 				method: 'POST',
 				headers: { ...headers, 'Content-Type': 'application/json' },
 				body: JSON.stringify(input),
-			}, { budgetMs: pacing.budgetMs });
+			}, { budgetMs: budgetMs ?? pacing.budgetMs, requestMs });
 		},
 	};
 }

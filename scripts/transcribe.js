@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 
 /**
- * Transcribe a show with OpenAI Whisper, using the Cloudflare pipeline's own
- * code (roe-pipeline/src/transcribe.js): six-minute chunks cut on MP3 frames,
- * English, the pipeline's spelling-hint prompt, retries of holes inside a chunk
- * and across chunk boundaries, and the same cleaning. The local MP3 is read
- * through a stand-in for R2.
+ * Transcribe a show with Whisper on Workers AI (whisper-large-v3-turbo), using
+ * the Cloudflare pipeline's own code (roe-pipeline/src/transcribe.js):
+ * six-minute chunks cut on MP3 frames, English, the pipeline's spelling-hint
+ * prompt, retries of holes inside a chunk and across chunk boundaries, lines
+ * over 10 s split at their word times, and the same cleaning. The local MP3 is
+ * read through a stand-in for R2, and Workers AI is reached over the REST API
+ * (remote-cloudflare.js) instead of the Worker's binding.
  *
  * A chunk that fails is retried after 1, 5 and 15 minutes, not the whole show,
  * and progress is saved after every chunk (transcripts/.partial/<id>.json), so a
- * crash or Ctrl-C resumes where it stopped instead of paying again. Whisper
- * costs about $0.006 a minute.
+ * crash or Ctrl-C resumes where it stopped instead of paying again. Workers AI
+ * costs about $0.0005 a minute (about 6 cents a two-hour show).
  *
  * Usage:
  *   node scripts/transcribe.js <file.mp3> <episode-id> [--force]
@@ -19,14 +21,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { newTranscription, transcriptionDone, transcribeNextChunk, finishTranscription, TARGET_CHUNK_SEC } from '../roe-pipeline/src/transcribe.js';
-import { isPermanent } from '../roe-pipeline/src/limits.js';
+import { newTranscription, transcriptionDone, transcribeNextChunk, finishTranscription, TARGET_CHUNK_SEC, WHISPER_MODEL } from '../roe-pipeline/src/transcribe.js';
+import { MAX_LINE_MS } from '../roe-pipeline/src/split-lines.js';
+import { isPermanent, TIMEOUT_MS } from '../roe-pipeline/src/limits.js';
 import { id3v2Size } from '../roe-pipeline/src/mp3-frames.js';
 import { loadEnv, parseFlags, probeDurationMs, transcriptsDir } from './lib.js';
 import { buildTranscript, writeTranscript, readTranscript, PROMPT_SHA1 } from './transcript-file.js';
 import { chunkEpisode } from './generate-embeddings.js';
+import { remoteAI } from './remote-cloudflare.js';
 
 const RETRY_WAITS_MS = [60_000, 5 * 60_000, 15 * 60_000]; // as the Worker retries a step
+const USD_PER_MIN = 0.000513; // whisper-large-v3-turbo on Workers AI
+// A chunk's time limit, as in the Worker, less a little so the REST call has given up by then
+const CALL_MS = TIMEOUT_MS.whisper - 5_000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const partialPath = (episodeId) => path.join(transcriptsDir, '.partial', `${episodeId}.json`);
@@ -55,8 +62,8 @@ function fileBucket(filePath) {
  */
 export async function transcribeFile(audioPath, episodeId, title = episodeId) {
 	if (!/\.mp3$/i.test(audioPath)) throw new Error(`${path.basename(audioPath)} isn't an MP3; convert it first (ffmpeg -i in.m4a -c:a libmp3lame -q:a 2 out.mp3)`);
-	const apiKey = process.env.OPENAI_API_KEY;
-	if (!apiKey) throw new Error('OPENAI_API_KEY is not set (add it to .env)');
+	if (!process.env.CLOUDFLARE_ACCOUNT_ID || !process.env.CLOUDFLARE_API_TOKEN) throw new Error('CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN must be set (add them to .env)');
+	const ai = remoteAI({ budgetMs: CALL_MS, requestMs: CALL_MS });
 
 	const audioMs = probeDurationMs(audioPath);
 	const bucket = fileBucket(audioPath);
@@ -77,14 +84,14 @@ export async function transcribeFile(audioPath, episodeId, title = episodeId) {
 		} else {
 			console.log(`  Resuming after chunk ${state.tx.chunks}`);
 		}
-		console.log(`  ${(audioMs / 60000).toFixed(1)} minutes, about $${((audioMs / 60000) * 0.006).toFixed(2)} of Whisper`);
+		console.log(`  ${(audioMs / 60000).toFixed(1)} minutes, about $${((audioMs / 60000) * USD_PER_MIN).toFixed(2)} of Workers AI`);
 
 		while (!transcriptionDone(state.tx)) {
 			const prevSegments = state.own.at(-1) ?? [];
 			let out;
 			for (let attempt = 1; ; attempt++) {
 				try {
-					out = await transcribeNextChunk(bucket, audioPath, apiKey, state.tx, { prevSegments });
+					out = await transcribeNextChunk(bucket, audioPath, ai, state.tx, { prevSegments });
 					break;
 				} catch (err) {
 					if (isPermanent(err) || attempt > RETRY_WAITS_MS.length) throw err;
@@ -108,9 +115,9 @@ export async function transcribeFile(audioPath, episodeId, title = episodeId) {
 			segments,
 			audioMs,
 			audioFile: audioPath,
-			engine: 'openai',
-			model: 'whisper-1',
-			settings: { chunk_sec: TARGET_CHUNK_SEC, language: 'en', prompt_sha1: PROMPT_SHA1, gap_retry: true },
+			engine: 'workers-ai',
+			model: WHISPER_MODEL,
+			settings: { chunk_sec: TARGET_CHUNK_SEC, language: 'en', prompt_sha1: PROMPT_SHA1, gap_retry: true, max_line_ms: MAX_LINE_MS },
 			removedByCleaning: raw.length - segments.length,
 		});
 	} finally {

@@ -47,7 +47,7 @@ export function readTranscript(episodeId) {
  * @param {string} run.episodeId
  * @param {Array<{start_ms, end_ms, text}>} run.segments - in time order
  * @param {number} run.audioMs - the recording's real length (ffprobe)
- * @param {string} run.engine - "openai" or "whisper.cpp"
+ * @param {string} run.engine - "workers-ai" or "whisper.cpp" (older files say "openai": whisper-1)
  * @param {string} run.model
  * @param {object} [run.settings] - what the engine was run with
  * @param {string} [run.audioFile]

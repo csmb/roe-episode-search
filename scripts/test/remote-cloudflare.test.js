@@ -142,6 +142,26 @@ test('a write or Workers AI call only gets the tries that fit in its budget, so 
 	}
 });
 
+test('remoteAI({ budgetMs, requestMs }) gives a long call the time it was given', async () => {
+	const cf = stand();
+	// The API answers after 300 ms (a Whisper chunk takes a minute or more)
+	globalThis.fetch = (url, init) => new Promise((resolve, reject) => {
+		const timer = setTimeout(() => resolve(cf.fetch(url, init)), 300);
+		init.signal.addEventListener('abort', () => { clearTimeout(timer); reject(init.signal.reason); });
+	});
+	const saved = pacing.budgetMs;
+	pacing.budgetMs = 150;
+	try {
+		await assert.rejects(remoteAI().run('@cf/baai/bge-base-en-v1.5', { text: ['hi'] }), /Workers AI failed/);
+		const result = await remoteAI({ budgetMs: 1_000, requestMs: 1_000 }).run('@cf/baai/bge-base-en-v1.5', { text: ['hi'] });
+		assert.equal(result.data.length, 1);
+		// requestMs is each try's limit: three tries of 100 ms all give up inside a 1 s budget
+		await assert.rejects(remoteAI({ budgetMs: 1_000, requestMs: 100 }).run('@cf/baai/bge-base-en-v1.5', { text: ['hi'] }), /Workers AI failed/);
+	} finally {
+		pacing.budgetMs = saved;
+	}
+});
+
 test('one process starts at most one request every pacing.gapMs, from any caller', async () => {
 	const cf = stand({ ids: idsOf(A, 1) });
 	pacing.gapMs = 60;
