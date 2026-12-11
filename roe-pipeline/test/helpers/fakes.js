@@ -13,6 +13,7 @@
 import v8 from 'node:v8';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { WHISPER_MODEL } from '../../src/transcribe.js';
 
 // vitest's module loader doesn't know node:sqlite yet; require() does.
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
@@ -239,16 +240,6 @@ export function makeR2(files = {}) {
   };
 }
 
-/** Audio bytes of the file part of a Whisper request. */
-function audioPart(init) {
-  const boundary = /boundary=(\S+)/.exec(init.headers['Content-Type'])[1];
-  const body = init.body;
-  const text = new TextDecoder('latin1').decode(body);
-  const start = text.indexOf('\r\n\r\n', text.indexOf('filename="chunk.mp3"')) + 4;
-  const end = text.indexOf(`\r\n--${boundary}`, start);
-  return { audio: body.subarray(start, end), fields: text.slice(end) };
-}
-
 /** Where in the show a chunk starts (seconds) and how long it is. */
 export function describeChunk(audio) {
   // The first frame sync; chunk 1 may start with a preamble
@@ -261,16 +252,11 @@ export function describeChunk(audio) {
 }
 
 /**
- * A fake fetch for Whisper, GPT (summary, chapters, places, quotes), sunrise and Nominatim.
- *
- * `speech(sec, { retry })` returns the words spoken in the 10-second slot at
- * `sec` into the show (5, 15, 25…; null for silence); `retry` is true for a
- * gap-retry clip (3 minutes or less). Other options script GPT replies. Every call is recorded with whether
- * it carried a time limit.
+ * A fake fetch for GPT (summary, chapters, places, quotes), sunrise and
+ * Nominatim (Whisper is Workers AI: makeAI). The options script GPT replies.
+ * Every call is recorded with whether it carried a time limit.
  */
 export function fakeFetch({
-  speech = sec => `Line at ${Math.round(sec)} seconds.`,
-  whisper = null,       // (call) => Response to override a Whisper call
   summary = () => ({ title: 'Stairway Streets!', summary: 'A foggy morning on the stairs.', guests: ['Heather Knight'] }),
   summaryReply = null,  // (call) => raw chat completion JSON, to script failures
   places = () => [],
@@ -289,25 +275,6 @@ export function fakeFetch({
   const fn = async (url, init = {}) => {
     const call = { url: String(url), hasTimeout: init.signal instanceof AbortSignal };
     calls.push(call);
-
-    if (call.url.includes('/v1/audio/transcriptions')) {
-      const { audio, fields } = audioPart(init);
-      Object.assign(call, { kind: 'whisper', fields, ...describeChunk(audio) });
-      call.retry = call.durationSec <= 181;
-      if (whisper) {
-        const res = await whisper(call);
-        if (res) return res;
-      }
-      // One line per 10-second slot, starting at 5, 15, 25 s… so no slot starts right on
-      // a chunk edge (the chunks are cut just past multiples of six minutes).
-      const segments = [];
-      const end = call.startSec + call.durationSec;
-      for (let t = Math.ceil((call.startSec - 5) / 10) * 10 + 5; t < end; t += 10) {
-        const text = speech(t, { retry: call.retry });
-        if (text) segments.push({ start: t - call.startSec, end: Math.min(t + 10, end) - call.startSec, text });
-      }
-      return Response.json({ duration: call.durationSec, segments });
-    }
 
     if (call.url.includes('/v1/chat/completions')) {
       const req = JSON.parse(init.body);
@@ -356,9 +323,48 @@ export function fakeFetch({
  * Workers AI and Vectorize stand-ins that record what they were given. The
  * Vectorize one keeps its vectors (starting with `ids`), logs every write in
  * order in `calls`, and is as strict as the REST API about batch sizes.
+ *
+ * makeAI answers embeddings (counted in `runs`) and Whisper. For Whisper,
+ * `speech(sec, { retry })` returns the words spoken in the 10-second slot at
+ * `sec` into the show (5, 15, 25…; null for silence); `retry` is true for a
+ * gap-retry clip (3 minutes or less). `whisper(call)` may throw, return a
+ * promise that never settles, or return an answer to use instead; null means
+ * the usual answer. Every Whisper call is recorded in `calls`.
  */
-export function makeAI() {
-  return { runs: 0, async run(_model, { text }) { this.runs++; return { data: text.map(() => [0.1, 0.2, 0.3]) }; } };
+export function makeAI({ speech = sec => `Line at ${Math.round(sec)} seconds.`, whisper = null } = {}) {
+  return {
+    runs: 0,
+    calls: [],
+    async run(model, input) {
+      if (model !== WHISPER_MODEL) {
+        this.runs++;
+        return { data: input.text.map(() => [0.1, 0.2, 0.3]) };
+      }
+      const audio = new Uint8Array(Buffer.from(input.audio, 'base64'));
+      const call = { kind: 'whisper', input, ...describeChunk(audio) };
+      call.retry = call.durationSec <= 181;
+      this.calls.push(call);
+      if (whisper) {
+        const answer = await whisper(call);
+        if (answer) return answer;
+      }
+      // One line per 10-second slot, starting at 5, 15, 25 s… so no slot starts right on
+      // a chunk edge (the chunks are cut just past multiples of six minutes); each
+      // line's words spread evenly over it, as Workers AI gives them.
+      const segments = [];
+      const end = call.startSec + call.durationSec;
+      for (let t = Math.ceil((call.startSec - 5) / 10) * 10 + 5; t < end; t += 10) {
+        const text = speech(t, { retry: call.retry });
+        if (!text) continue;
+        const start = t - call.startSec, stop = Math.min(t + 10, end) - call.startSec;
+        const tokens = text.split(' ');
+        const step = (stop - start) / tokens.length;
+        const words = tokens.map((word, i) => ({ word: ` ${word}`, start: start + i * step, end: start + (i + 1) * step }));
+        segments.push({ start, end: stop, text: ` ${text}`, words });
+      }
+      return { transcription_info: { duration: call.durationSec }, segments };
+    },
+  };
 }
 export function makeVectorize(ids = []) {
   const store = new Map(ids.map(id => [id, { id }]));

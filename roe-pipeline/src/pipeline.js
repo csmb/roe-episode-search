@@ -491,7 +491,9 @@ export class EpisodePipeline {
   /** One chunk per alarm; once every chunk is in, assemble the transcript. */
   async transcribeStep(key, deadline, warn = () => {}) {
     const storage = this.state.storage;
+    // The summary, chapters and places need OpenAI: stop before paying for a transcript
     if (!this.env.OPENAI_API_KEY) throw new PermanentError('OPENAI_API_KEY is not set');
+    if (!this.env.AI) throw new PermanentError('The AI binding is missing (wrangler.jsonc)');
     const head = await this.env.AUDIO_BUCKET.head(key);
     if (!head) throw new PermanentError(`The file is no longer in R2: ${key}`);
 
@@ -507,7 +509,7 @@ export class EpisodePipeline {
     if (!transcriptionDone(tx)) {
       const i = tx.chunks;
       const prevSegments = i > 0 ? await readPages(storage, `tx:seg:${i - 1}`, tx.pages[i - 1]) : [];
-      const out = await transcribeNextChunk(this.env.AUDIO_BUCKET, key, this.env.OPENAI_API_KEY, tx, { prevSegments, deadline });
+      const out = await transcribeNextChunk(this.env.AUDIO_BUCKET, key, this.env.AI, tx, { prevSegments, deadline });
       const own = pageEntries(`tx:seg:${i}`, out.segments);
       const boundary = pageEntries(`tx:boundary:${i}`, out.boundary);
       const next = {

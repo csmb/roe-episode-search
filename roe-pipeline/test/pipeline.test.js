@@ -19,18 +19,18 @@ const speech = sec => (sec === 605 ? 'Heather Knight joins us this morning.'
   : sec === 1205 ? 'Then we walked over to Dolores Park.'
   : `Line at ${Math.round(sec)} seconds.`);
 
-function setup({ seconds = 50 * 60, files = null, fetch: fetchOpts = {}, env: envOver = {} } = {}) {
+function setup({ seconds = 50 * 60, files = null, fetch: fetchOpts = {}, ai: aiOpts = {}, env: envOver = {} } = {}) {
   const storage = new FakeStorage();
   const env = {
     DB: makeD1(),
     AUDIO_BUCKET: makeR2(files ?? { [KEY]: whisperAudio(seconds) }),
-    AI: makeAI(),
+    AI: makeAI({ speech, ...aiOpts }),
     VECTORIZE: makeVectorize(),
     OPENAI_API_KEY: 'sk-test',
     R2_PUBLIC_URL: 'https://audio.example',
     ...envOver,
   };
-  const fetch = fakeFetch({ speech, ...fetchOpts });
+  const fetch = fakeFetch(fetchOpts);
   vi.stubGlobal('fetch', fetch);
   const t = { storage, env, fetch, pipeline: new EpisodePipeline({ storage }, env) };
   t.process = async (opts = {}) => {
@@ -38,7 +38,7 @@ function setup({ seconds = 50 * 60, files = null, fetch: fetchOpts = {}, env: en
     return { status: res.status, body: await res.json() };
   };
   t.status = async () => (await t.pipeline.fetch(new Request('http://internal/status'))).json();
-  t.whisperCalls = () => fetch.calls.filter(c => c.kind === 'whisper');
+  t.whisperCalls = () => env.AI.calls;
   // The end of the ten-minute wait after the last upload
   t.settle = async () => {
     const due = t.storage.alarm;
@@ -170,7 +170,7 @@ describe('a whole run', () => {
   });
 
   it('refuses an empty transcript without writing anything, and a resume sends nothing again', async () => {
-    const t = setup({ fetch: { speech: () => null } });
+    const t = setup({ ai: { speech: () => null } });
     await t.process();
     await drain(t);
     expect(await t.status()).toMatchObject({ status: 'failed', step: 'transcribe', error: expect.stringContaining('empty') });
@@ -254,7 +254,7 @@ describe('telling the owner how a run ended', () => {
     expect(outcomes(t)).toEqual([{ key: KEY, outcome: 'published with problems', detail: expect.stringContaining('Search index skipped (') }]);
     expect(notices(t)[0].title).toBe('On the site, with problems: Roll Over Easy 2026-10-01');
 
-    const short = setup({ fetch: { speech: sec => (sec < 40 * 60 ? `Line at ${Math.round(sec)} seconds.` : null) } });
+    const short = setup({ ai: { speech: sec => (sec < 40 * 60 ? `Line at ${Math.round(sec)} seconds.` : null) } });
     await short.process();
     await drain(short);
     const [row] = outcomes(short);
@@ -264,7 +264,7 @@ describe('telling the owner how a run ended', () => {
   });
 
   it('logs a failed run with its reason', async () => {
-    const t = setup({ env: { NOTIFY_URL }, fetch: { speech: () => null } });
+    const t = setup({ env: { NOTIFY_URL }, ai: { speech: () => null } });
     await t.process();
     await drain(t);
     expect(outcomes(t)).toEqual([{ key: KEY, outcome: 'failed', detail: expect.stringContaining('came back empty') }]);
@@ -314,7 +314,7 @@ describe('cleaning the finished transcript', () => {
     const cycle = ['Something to wear.', 'Take the sun.', 'From everything.', 'Oh yeah.', 'Every day.', 'Come on now.'];
     const inLoop = sec => sec >= 1200 && sec < 1800;
     const t = setup({
-      fetch: {
+      ai: {
         speech: sec => (inLoop(sec) ? cycle[Math.round((sec - 5) / 10) % 6]
           : sec === 605 ? 'Our friend soldier joins us.' : `Line at ${Math.round(sec)} seconds.`),
       },
@@ -336,7 +336,7 @@ describe('when something goes wrong mid-transcription', () => {
   it('a crash mid-chunk costs only that chunk', async () => {
     let hang = true;
     const t = setup({
-      fetch: { whisper: call => (hang && call.startSec > CHUNK_SEC - 1 ? new Promise(() => {}) : null) },
+      ai: { whisper: call => (hang && call.startSec > CHUNK_SEC - 1 ? new Promise(() => {}) : null) },
     });
     await t.start();
     t.storage.alarm = null;
@@ -360,7 +360,7 @@ describe('when something goes wrong mid-transcription', () => {
   it('retries a failed request a minute later, then carries on', async () => {
     let failures = 1;
     const t = setup({
-      fetch: { whisper: call => (call.startSec > CHUNK_SEC - 1 && failures-- > 0 ? new Response('busy', { status: 500 }) : null) },
+      ai: { whisper: call => { if (call.startSec > CHUNK_SEC - 1 && failures-- > 0) throw new Error('3040: Capacity temporarily exceeded, please try again.'); return null; } },
     });
     await t.start();
     t.storage.alarm = null;
@@ -368,7 +368,7 @@ describe('when something goes wrong mid-transcription', () => {
     t.storage.alarm = null;
     await t.pipeline.alarm();              // chunk 2 fails
     expect(t.storage.alarm - Date.now()).toBe(RETRY_DELAYS_MS[0]);
-    expect(await t.status()).toMatchObject({ status: 'processing', attempt: 1, lastError: expect.stringContaining('500') });
+    expect(await t.status()).toMatchObject({ status: 'processing', attempt: 1, lastError: expect.stringContaining('3040') });
     await drain(t);
     expect((await t.status()).status).toBe('completed');
   });
@@ -376,11 +376,11 @@ describe('when something goes wrong mid-transcription', () => {
   it('gives up after four failures, then resumes from the same chunk when asked', async () => {
     let broken = true;
     const t = setup({
-      fetch: { whisper: call => (broken && call.startSec > CHUNK_SEC - 1 ? new Response('busy', { status: 500 }) : null) },
+      ai: { whisper: call => { if (broken && call.startSec > CHUNK_SEC - 1) throw new Error('3040: Capacity temporarily exceeded, please try again.'); return null; } },
     });
     await t.start();
     await drain(t);
-    expect(await t.status()).toMatchObject({ status: 'failed', step: 'transcribe', error: expect.stringContaining('Whisper API error 500') });
+    expect(await t.status()).toMatchObject({ status: 'failed', step: 'transcribe', error: expect.stringContaining('3040: Capacity temporarily exceeded') });
     expect(t.whisperCalls().filter(c => c.startSec > CHUNK_SEC - 1)).toHaveLength(MAX_ATTEMPTS);
     expect(Date.now() - T1).toBe(RETRY_DELAYS_MS.reduce((a, b) => a + b, 0));
 
@@ -392,10 +392,10 @@ describe('when something goes wrong mid-transcription', () => {
   });
 
   it('fails at once on an error a retry cannot fix', async () => {
-    const t = setup({ fetch: { whisper: () => new Response('bad key', { status: 401 }) } });
+    const t = setup({ ai: { whisper: () => { throw new Error('3006: Request is too large'); } } });
     await t.process();
     await drain(t);
-    expect(await t.status()).toMatchObject({ status: 'failed', error: expect.stringContaining('401') });
+    expect(await t.status()).toMatchObject({ status: 'failed', error: expect.stringContaining('3006') });
     expect(t.whisperCalls()).toHaveLength(1);
   });
 
@@ -423,7 +423,7 @@ describe('when something goes wrong mid-transcription', () => {
     // Silence from 150 s before the chunk-1/2 boundary to 200 s after it: too
     // short on either side for that chunk's own check, 5+ minutes in total.
     const quiet = sec => sec > CHUNK_SEC - 150 && sec < CHUNK_SEC + 200;
-    const t = setup({ fetch: { speech: (sec, { retry }) => (quiet(sec) && !retry ? null : `Line at ${Math.round(sec)} seconds.`) } });
+    const t = setup({ ai: { speech: (sec, { retry }) => (quiet(sec) && !retry ? null : `Line at ${Math.round(sec)} seconds.`) } });
     await t.process();
     await drain(t);
 
@@ -439,7 +439,7 @@ describe('when something goes wrong mid-transcription', () => {
     const quiet = sec => sec >= 400 && sec < 700;
     const t = setup({
       seconds: 52 * 60,   // so the last chunk is longer than a retry clip
-      fetch: {
+      ai: {
         speech: (sec, { retry }) => (quiet(sec) && !retry ? null : `Line at ${Math.round(sec)} seconds.`),
         whisper: call => { if (call.retry) vi.setSystemTime(Date.now() + 11 * 60_000); return null; },
       },
@@ -486,7 +486,7 @@ describe('POST /process', () => {
   });
 
   it('starts over on a new file for a failed, unpublished run, and refuses once published', async () => {
-    const t = setup({ fetch: { whisper: () => new Response('bad audio', { status: 400 }) } });
+    const t = setup({ ai: { whisper: () => { throw new Error('5004: Invalid data type for base64 input: object'); } } });
     await t.start();
     await drain(t);
     expect((await t.status()).status).toBe('failed');

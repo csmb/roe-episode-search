@@ -1,5 +1,8 @@
 /**
- * Transcribe an MP3 from R2 using OpenAI Whisper API, six minutes at a time.
+ * Transcribe an MP3 from R2 with Whisper on Workers AI
+ * (@cf/openai/whisper-large-v3-turbo), six minutes at a time. OpenAI's
+ * whisper-1, used until 2026-12, shuts down on 2027-02-26, and its replacement
+ * (gpt-transcribe) gives no timestamps.
  *
  * Chunks are cut on MP3 frame boundaries, so each is a self-contained stream
  * Whisper can decode alone. The pipeline sends
@@ -7,13 +10,15 @@
  * never has to fit in one alarm's 15 minutes, and a crash costs one chunk.
  */
 
-import { cleanSegments, dropRepeatedLines, findLoops, applyWordCorrections, isBareWebAddress, isMostlyNonLatin, isPromptEcho } from './clean-segments.js';
+import { cleanSegments, dropRepeatedLines, findLoops, applyWordCorrections, isBareWebAddress, isMostlyNonLatin, isPromptEcho, isSubtitleCredit } from './clean-segments.js';
 import { pickChunkSlice } from './mp3-frames.js';
 import { fillGaps, retryHole, findBoundaryHole, findGaps, MIN_GAP_MS } from './gap-retry.js';
+import { splitLongLine } from './split-lines.js';
 import { SF_VOCAB_PROMPT } from './whisper-prompt.js';
-import { apiError, PermanentError, TIMEOUT_MS } from './limits.js';
+import { PermanentError, TIMEOUT_MS, withTimeout } from './limits.js';
 
-export const TARGET_CHUNK = 20 * 1024 * 1024; // ~20MB, under the 25MB Whisper limit
+export const WHISPER_MODEL = '@cf/openai/whisper-large-v3-turbo';
+export const TARGET_CHUNK = 20 * 1024 * 1024; // ~20MB: a byte cap for unusually high-bitrate files
 // Whisper returns longer lines for longer audio: 16-minute chunks came back as
 // ~20-second lines, the same stretch sent alone as ~5-second ones. Six minutes
 // also keeps every chunk but the last over the 5-minute hole size, so a hole
@@ -44,7 +49,7 @@ export function transcriptionDone(tx) {
  *
  * @param {R2Bucket} bucket - R2 bucket binding
  * @param {string} key - R2 object key
- * @param {string} openaiApiKey - OpenAI API key
+ * @param {{run: Function}} ai - the Workers AI binding (env.AI), or a stand-in with the same run()
  * @param {object} tx - progress from newTranscription() or the previous call
  * @param {object} [opts]
  * @param {Array} [opts.prevSegments] - the previous chunk's own segments, for a
@@ -54,7 +59,7 @@ export function transcriptionDone(tx) {
  * @returns {{ tx: object, segments: Array, boundary: Array }} the advanced
  *   progress, this chunk's segments, and any recovered across the boundary
  */
-export async function transcribeNextChunk(bucket, key, openaiApiKey, tx, { prevSegments = [], deadline = Infinity, targetChunk = TARGET_CHUNK, targetSec = TARGET_CHUNK_SEC } = {}) {
+export async function transcribeNextChunk(bucket, key, ai, tx, { prevSegments = [], deadline = Infinity, targetChunk = TARGET_CHUNK, targetSec = TARGET_CHUNK_SEC } = {}) {
   const windowLen = Math.min(targetChunk + TAIL_MARGIN, tx.size - tx.fileOffset);
   const window = await readRange(bucket, key, tx.fileOffset, windowLen);
 
@@ -68,9 +73,9 @@ export async function transcribeNextChunk(bucket, key, openaiApiKey, tx, { prevS
 
   const chunkBytes = window.subarray(sliceStart, sliceEnd);
   const timeOffset = tx.timeOffset;
-  const first = await transcribeChunk(chunkBytes, openaiApiKey, timeOffset);
+  const first = await transcribeChunk(chunkBytes, ai, timeOffset);
   const duration = first.duration;
-  const whisper = retryWhisper(openaiApiKey, deadline);
+  const whisper = retryWhisper(ai, deadline);
   const { segments } = await fillGaps(chunkBytes, first.segments, timeOffset, duration, whisper);
 
   // A hole that ends one chunk and starts the next is too short for either
@@ -140,99 +145,85 @@ async function readRange(bucket, key, offset, length) {
 
 // Retry clips get a shorter time limit, and stop once the alarm's time budget is
 // spent. retryHole logs and skips a clip that throws, so the rest stays a hole.
-function retryWhisper(apiKey, deadline) {
+function retryWhisper(ai, deadline) {
   return (clip, offsetSec) => {
     if (Date.now() > deadline) return Promise.reject(new Error('no time left in this alarm for retries'));
-    return transcribeChunk(clip, apiKey, offsetSec, { timeoutMs: TIMEOUT_MS.whisperRetry });
+    return transcribeChunk(clip, ai, offsetSec, { timeoutMs: TIMEOUT_MS.whisperRetry });
   };
 }
 
 /**
- * Send a single audio chunk to OpenAI Whisper API.
+ * Base64 for Workers AI's `audio` input. The Worker has no Buffer (no
+ * nodejs_compat), and String.fromCharCode takes a limited number of arguments,
+ * so the bytes go through btoa in pieces.
+ */
+export function toBase64(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+// Workers AI errors (developers.cloudflare.com/workers-ai/platform/errors/) that a
+// retry can't fix: the audio itself (3006 too large, 5004 invalid data) or the
+// model (5007 no such model, 3042 invalid model ID, 5028 deprecated). Anything
+// else (3040 out of capacity, a timeout) is worth retrying.
+const PERMANENT_AI_ERRORS = /\b(3006|5004|5007|3042|5028)\b/;
+
+/**
+ * Send one audio chunk to Whisper on Workers AI.
  *
- * Builds the multipart body by hand instead of using FormData/Blob — the
- * Workers runtime serializes those in a way OpenAI's parser rejected with
- * "Invalid file format" for some files (observed 2026-04-24).
- *
- * Segments in the wrong script, that read the prompt back, that are a bare
- * web address or that Whisper marks as no speech are dropped here, so fillGaps
- * sees those stretches as holes and retries them.
+ * Segments in the wrong script, that read the prompt back, that are a bare web
+ * address or a subtitle credit, or that Whisper marks as no speech are dropped
+ * here, so fillGaps sees those stretches as holes and retries them. A segment
+ * over 10 s is split at its word times (split-lines.js).
  *
  * @param {Uint8Array} chunkBytes - mp3 bytes (caller guarantees frame boundaries).
+ * @param {{run: Function}} ai - the Workers AI binding, or a stand-in with the same run()
  */
-export async function transcribeChunk(chunkBytes, apiKey, timeOffsetSec, { timeoutMs = TIMEOUT_MS.whisper } = {}) {
-  const CRLF = '\r\n';
-  const boundary = '----roePipeline' + crypto.randomUUID().replace(/-/g, '');
-  const enc = new TextEncoder();
-
-  const textPart = (name, value) => enc.encode(
-    `--${boundary}${CRLF}` +
-    `Content-Disposition: form-data; name="${name}"${CRLF}${CRLF}` +
-    `${value}${CRLF}`
-  );
-
-  const fileHeader = enc.encode(
-    `--${boundary}${CRLF}` +
-    `Content-Disposition: form-data; name="file"; filename="chunk.mp3"${CRLF}` +
-    `Content-Type: audio/mpeg${CRLF}${CRLF}`
-  );
-  const fileTrailer = enc.encode(CRLF);
-  const fields = [
-    textPart('model', 'whisper-1'),
+export async function transcribeChunk(chunkBytes, ai, timeOffsetSec, { timeoutMs = TIMEOUT_MS.whisper } = {}) {
+  const input = {
+    audio: toBase64(chunkBytes),
+    task: 'transcribe',
     // Without this Whisper guesses the language from the first 30 s, which is
     // often music, and sometimes returns a chunk in the wrong language.
-    textPart('language', 'en'),
-    textPart('response_format', 'verbose_json'),
-    textPart('timestamp_granularities[]', 'segment'),
-    textPart('prompt', SF_VOCAB_PROMPT),
-  ];
-  const closing = enc.encode(`--${boundary}--${CRLF}`);
-
-  const total = fileHeader.length + chunkBytes.length + fileTrailer.length
-    + fields.reduce((n, f) => n + f.length, 0) + closing.length;
-  const body = new Uint8Array(total);
-  let off = 0;
-  for (const part of [fileHeader, chunkBytes, fileTrailer, ...fields, closing]) {
-    body.set(part, off);
-    off += part.length;
+    language: 'en',
+    initial_prompt: SF_VOCAB_PROMPT,
+  };
+  let data;
+  try {
+    // The binding takes no AbortSignal, so the time limit is a race
+    data = await withTimeout(ai.run(WHISPER_MODEL, input), timeoutMs, 'Workers AI Whisper');
+  } catch (err) {
+    const message = String(err?.message ?? err);
+    if (PERMANENT_AI_ERRORS.test(message)) throw new PermanentError(`Workers AI Whisper: ${message.slice(0, 500)}`);
+    throw err;
   }
-
-  const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': `multipart/form-data; boundary=${boundary}`,
-    },
-    body,
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-
-  if (!res.ok) {
-    throw apiError('Whisper API', res.status, await res.text());
-  }
-
-  const data = await res.json();
+  const duration = data?.transcription_info?.duration;
+  // Without it the next chunk would start at this one's start, on top of it
+  if (!(duration > 0)) throw new Error('Workers AI Whisper returned no duration');
 
   const segments = [];
+  const recent = []; // the kept segments' texts, before splitting
   for (const seg of data.segments || []) {
     const text = (seg.text || '').trim();
-    if (!text || isMostlyNonLatin(text) || isPromptEcho(text) || isBareWebAddress(text)) continue;
+    if (!text || isMostlyNonLatin(text) || isPromptEcho(text) || isBareWebAddress(text) || isSubtitleCredit(text)) continue;
     // Whisper's own sign that a segment is looping ("the the the the …")
     if (seg.compression_ratio > COMPRESSION_RATIO_MAX) continue;
     // Its sign that it heard no speech and isn't sure of the words: text over
     // silence or music ("Thank you for watching."). The same test Whisper's own
     // decoder uses to call a stretch silent.
     if (seg.no_speech_prob > NO_SPEECH_PROB_MAX && seg.avg_logprob < AVG_LOGPROB_MIN) continue;
-    // A line repeating one of the last few (Whisper stuck on a lyric) is dropped
-    // here, so fillGaps sees the stretch as a hole and retries it instead of
-    // treating the loop as speech.
-    if (segments.slice(-4).some(s => s.text === text)) continue;
-    segments.push({
-      start_ms: Math.round((seg.start + timeOffsetSec) * 1000),
-      end_ms: Math.round((seg.end + timeOffsetSec) * 1000),
-      text,
-    });
+    // A segment repeating one of the last few (Whisper stuck on a lyric) is
+    // dropped here, so fillGaps sees the stretch as a hole and retries it instead
+    // of treating the loop as speech. Checked on Whisper's whole segment, before
+    // splitting, so the short pieces of a long one ("Yeah." "Okay." "Yeah.") stay.
+    if (recent.slice(-4).includes(text)) continue;
+    recent.push(text);
+    const at = sec => Math.round((sec + timeOffsetSec) * 1000);
+    const line = { start_ms: at(seg.start), end_ms: at(seg.end), text };
+    const words = (seg.words || []).map(w => ({ word: w.word, start_ms: at(w.start), end_ms: at(w.end) }));
+    segments.push(...splitLongLine(line, words));
   }
 
-  return { segments, duration: data.duration || 0 };
+  return { segments, duration };
 }

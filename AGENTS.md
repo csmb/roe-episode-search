@@ -31,12 +31,13 @@ roe-episode-search/
 │       ├── pipeline.js        # EpisodePipeline DO, one per show date: one step (or chunk) per alarm, retries, resume
 │       ├── parts.js           # Which files make the show: parts, copies, what to wait for
 │       ├── mp3-join.js        # Join a split show's parts into one MP3 in R2, with a new Xing header
-│       ├── transcribe.js      # OpenAI Whisper API, six minutes of audio at a time
+│       ├── transcribe.js      # Workers AI Whisper (large-v3-turbo), six minutes of audio at a time; long lines split at word times
 │       ├── whisper-prompt.js  # Spelling hints sent to Whisper with every request
 │       ├── mp3-frames.js      # MPEG frame parsing: cut and join MP3s on frame boundaries
 │       ├── gap-retry.js       # Re-send 5+ minute holes as 3-minute clips
 │       ├── coverage.js        # Does a transcript cover its recording (checked before it's accepted or seeded)
-│       ├── clean-segments.js  # Loop/hallucination/wrong-language/invented-address cleaning; word corrections
+│       ├── split-lines.js     # Lines over 10 s cut at their word times (Workers AI's run-on lines)
+│       ├── clean-segments.js  # Loop/hallucination/wrong-language/invented-address/subtitle-credit cleaning; word corrections
 │       ├── summary.js         # GPT-4o-mini title/summary/guests (writes nothing)
 │       ├── seed-db.js         # One D1 batch: episode row + segments (+FTS) + guests
 │       ├── embeddings.js      # Workers AI embeddings (45s window, 35s step)
