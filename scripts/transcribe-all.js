@@ -2,7 +2,7 @@
 
 /**
  * Transcribe every show in an archive folder that has no transcript yet, with
- * OpenAI Whisper (transcribe.js). The folder is read by discover-episodes.js:
+ * Whisper on Workers AI (transcribe.js). The folder is read by discover-episodes.js:
  * one file per date, shows split into several files skipped and listed, and
  * names it can't read listed too. A show that fails is reported and the rest
  * go on; running this again resumes each show from its last saved chunk, so
@@ -11,7 +11,8 @@
  * Usage:
  *   node scripts/transcribe-all.js <audio-directory> [--max <n>]
  *
- * Needs OPENAI_API_KEY (in .env). About $0.72 for a two-hour show.
+ * Needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (in .env). About 6 cents
+ * for a two-hour show.
  */
 
 import fs from 'node:fs';
@@ -35,8 +36,8 @@ async function main() {
 		console.error(`--max needs a positive number\n\n${USAGE}`);
 		process.exit(1);
 	}
-	if (!process.env.OPENAI_API_KEY) {
-		console.error('OPENAI_API_KEY is not set (add it to .env)');
+	if (!process.env.CLOUDFLARE_ACCOUNT_ID || !process.env.CLOUDFLARE_API_TOKEN) {
+		console.error('CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN must be set (add them to .env)');
 		process.exit(1);
 	}
 

@@ -10,7 +10,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'roe-test-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 process.env.ROE_PERSIST_TO ??= tmp; // a test run: no keys from .env
 const {
-	csvFields, parseWorklist, planRow, joinPartNumbers, sitePartNumber, openaiCost, attemptPlan, publishRun,
+	csvFields, parseWorklist, planRow, joinPartNumbers, sitePartNumber, workersAiCost, attemptPlan, publishRun,
 	shiftStatements, ftsSamples, resolveModel, otherModel, whisperMinutes, whisperTimeFactor, stamp,
 } = await import('../repair-archive.js');
 const { WHISPER_MODELS } = await import('../process-episode.js');
@@ -79,18 +79,18 @@ test('join parts and the site\'s part come from the worklist\'s words', () => {
 	assert.throws(() => sitePartNumber(''), /which part the site has/);
 });
 
-test('OpenAI costs $0.006 a minute plus 4% for the gap retries', () => {
-	assert.equal(openaiCost(120), 0.75);
-	assert.equal(openaiCost(108.1), 0.67);
-	assert.equal(openaiCost(0), 0);
+test('Workers AI costs $0.000513 a minute plus 4% for the gap retries', () => {
+	assert.equal(workersAiCost(120), 0.06);
+	assert.equal(workersAiCost(1000), 0.53);
+	assert.equal(workersAiCost(0), 0);
 });
 
-test('the tries: OpenAI once; whisper.cpp twice (the retry model second), then OpenAI only with the fallback', () => {
+test('the tries: Workers AI once; whisper.cpp twice (the retry model second), then Workers AI only with the fallback', () => {
 	const redo = { action: 'redo' };
-	assert.deepEqual(attemptPlan(redo, { engine: 'openai' }), [{ engine: 'openai' }]);
+	assert.deepEqual(attemptPlan(redo, { engine: 'workers-ai' }), [{ engine: 'workers-ai' }]);
 	assert.deepEqual(attemptPlan(redo, { engine: 'whisper.cpp', model: 'turbo.bin' }), [{ engine: 'whisper.cpp', model: 'turbo.bin' }, { engine: 'whisper.cpp', model: 'turbo.bin' }]);
-	assert.deepEqual(attemptPlan(redo, { engine: 'whisper.cpp', model: 'turbo.bin', retryModel: 'v3.bin', fallbackOpenai: true }).map((s) => s.model ?? s.engine), ['turbo.bin', 'v3.bin', 'openai']);
-	assert.deepEqual(attemptPlan({ action: 'trial' }, { engine: 'openai' }), [{ engine: 'trial' }]);
+	assert.deepEqual(attemptPlan(redo, { engine: 'whisper.cpp', model: 'turbo.bin', retryModel: 'v3.bin', fallbackWorkersAi: true }).map((s) => s.model ?? s.engine), ['turbo.bin', 'v3.bin', 'workers-ai']);
+	assert.deepEqual(attemptPlan({ action: 'trial' }, { engine: 'workers-ai' }), [{ engine: 'trial' }]);
 });
 
 test('models: large-v3-turbo by default, the other one for the second try; the GPU time from the measured speed', () => {

@@ -50,8 +50,8 @@ roe-episode-search/
 │       ├── stored-lists.js    # Long lists in Durable Object storage, paged under the 128 KiB cap
 │       └── parse-episode-id.js # Filename → episode ID
 ├── scripts/                   # Local tools (Node.js 24.2+)
-│   ├── process-episode.js     # Local pipeline: transcribe (whisper.cpp or --engine openai) → seed → embed → summary → chapters → upload
-│   ├── transcribe.js          # OpenAI Whisper with roe-pipeline's code, resumable chunk by chunk
+│   ├── process-episode.js     # Local pipeline: transcribe (whisper.cpp or --engine workers-ai) → seed → embed → summary → chapters → upload
+│   ├── transcribe.js          # Workers AI Whisper (REST) with roe-pipeline's code, resumable chunk by chunk
 │   ├── transcript-file.js     # Writes transcripts/<id>.json the same way for both engines (meta, loops, re-transcribe list)
 │   ├── remote-cloudflare.js   # Workers AI + Vectorize stand-ins over the REST API (paced), for roe-pipeline's embeddings code
 │   ├── vector-ids.js          # The search index's IDs by episode: one listing per run, waiting for Vectorize's queue
@@ -228,7 +228,7 @@ node scripts/scan-transcripts.js --only <dates> --m4a --json after.json      # r
 The worklist's `act` column: W/O redo whole, J join a split show then redo, T install
 `transcripts/.trial-2026-09-27/<id>.json`, L junk lines only (`clean-junk-lines.js`), M fix
 `duration_ms`, X leave alone. Transcripts are made in `transcripts/.repair/staging/` (whisper.cpp
-`large-v3-turbo` on the GPU by default; `--engine openai` is paid and capped by `--max-cost`, default
+`large-v3-turbo` on the GPU by default; `--engine workers-ai` is paid and capped by `--max-cost`, default
 $0), checked (the site's audio length first, then coverage, no loops, 80% of the old words, 70% of its
 distinctive words; holes are only listed), then published one at a time: backup, install,
 `process-episode.js --force seed-db` (joins: seed and upload, times moved, then embeddings), and

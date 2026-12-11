@@ -2,8 +2,8 @@
 
 /**
  * Process a single episode through the full pipeline:
- *   1. Transcribe: locally with whisper.cpp, or with OpenAI Whisper (--engine
- *      openai, the Cloudflare pipeline's own code, about $0.72 a show)
+ *   1. Transcribe: locally with whisper.cpp, or with Whisper on Workers AI
+ *      (--engine workers-ai, the Cloudflare pipeline's own code, about 6 cents a show)
  *   2. Seed D1 database (only a transcript that covers the recording)
  *   3. Generate embeddings → Vectorize, from the lines in D1 (the episode's
  *      other vectors, found by listing the index, are deleted)
@@ -24,7 +24,7 @@
  *   --skip step1,step2       Skip specific steps (transcribe, seed-db, embeddings, summary, guest-start, chapters, upload-audio)
  *   --include-reviewed       Also redo a reviewed episode's title, summary, guests and interview time
  *   --local                  Use the local D1 copy and R2 instead of production (no embeddings)
- *   --engine whisper.cpp|openai  How to transcribe (default whisper.cpp)
+ *   --engine whisper.cpp|workers-ai  How to transcribe (default whisper.cpp)
  *   --no-gpu                 Run whisper.cpp on the CPU (slower; for when the GPU start-up hangs)
  *   --accept-short           Seed a transcript that stops early (e.g. a recording that was lost)
  *
@@ -196,8 +196,11 @@ function checkPrerequisites(skip = new Set(), engine = 'whisper.cpp') {
 		}
 	}
 
-	if ((!skip.has('summary') || !skip.has('chapters') || (!skip.has('transcribe') && engine === 'openai')) && !process.env.OPENAI_API_KEY) {
-		missing.push('OPENAI_API_KEY (for the summary and chapters, and the openai engine) — add it to .env');
+	if ((!skip.has('summary') || !skip.has('chapters')) && !process.env.OPENAI_API_KEY) {
+		missing.push('OPENAI_API_KEY (for the summary and chapters) — add it to .env');
+	}
+	if (!skip.has('transcribe') && engine === 'workers-ai' && !(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN)) {
+		missing.push('CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (for the workers-ai engine) — add them to .env');
 	}
 	// (A test run refuses the embeddings step anyway, so it doesn't need the keys.)
 	if (!skip.has('embeddings') && !db.isLocal && !process.env.ROE_PERSIST_TO && !(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN)) {
@@ -240,7 +243,7 @@ async function transcribe(mp3Path, episodeId, force, engine, noGpu) {
 
 	let transcript;
 	let reasons;
-	if (engine === 'openai') {
+	if (engine === 'workers-ai') {
 		({ transcript, reasons } = await transcribeAndSave(mp3Path, episodeId));
 	} else {
 		({ transcript, reasons } = transcribeWithWhisperCpp(mp3Path, episodeId, noGpu));
@@ -306,7 +309,7 @@ export function whisperCppTranscript(mp3Path, episodeId, noGpu = false, { modelP
 			], { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'inherit'], env, timeout: limitMs, killSignal: 'SIGKILL', maxBuffer: 50 * 1024 * 1024 });
 		} catch (err) {
 			if (err.code !== 'ETIMEDOUT') throw err;
-			throw new Error(`whisper.cpp was still running after ${Math.round(limitMs / 60000)} min on a ${Math.round(audioMs / 60000)}-min recording, so it was stopped. It may be stuck: try again with ${noGpu ? '' : '--no-gpu or '}--engine openai.`);
+			throw new Error(`whisper.cpp was still running after ${Math.round(limitMs / 60000)} min on a ${Math.round(audioMs / 60000)}-min recording, so it was stopped. It may be stuck: try again with ${noGpu ? '' : '--no-gpu or '}--engine workers-ai.`);
 		}
 
 		// Parse whisper.cpp JSON
@@ -707,7 +710,7 @@ function uploadAudio(mp3Path, episodeId, force) {
 // ── CLI ────────────────────────────────────────────────────────────────
 
 export const STEPS = ['transcribe', 'seed-db', 'embeddings', 'summary', 'guest-start', 'chapters', 'upload-audio'];
-const ENGINES = ['whisper.cpp', 'openai'];
+const ENGINES = ['whisper.cpp', 'workers-ai'];
 
 function usage(problem) {
 	if (problem) console.error(`${problem}\n`);
@@ -721,8 +724,8 @@ function usage(problem) {
 	console.error('  --include-reviewed       Also redo a reviewed episode\'s title, summary, guests and');
 	console.error('                           interview time (left alone otherwise, even with --force)');
 	console.error('  --local                  Use the local D1 copy and R2 (embeddings are skipped)');
-	console.error('  --engine whisper.cpp|openai  How to transcribe (default whisper.cpp; openai is the');
-	console.error('                           Cloudflare pipeline\'s code, about $0.72 for a two-hour show)');
+	console.error('  --engine whisper.cpp|workers-ai  How to transcribe (default whisper.cpp; workers-ai is');
+	console.error('                           the Cloudflare pipeline\'s code, about 6 cents for a two-hour show)');
 	console.error('  --no-gpu                 Run whisper.cpp on the CPU (about 2.5x the recording\'s length),');
 	console.error('                           for when its GPU start-up hangs');
 	console.error('  --accept-short           Seed a transcript that stops early or has holes at the end');
@@ -824,10 +827,10 @@ async function main() {
 		if (problem) {
 			console.error(`\n${problem}.`);
 			if (opts.noGpu) {
-				console.error('Run this again with --engine openai (about $0.72 a show), or fix whisper.cpp first.');
+				console.error('Run this again with --engine workers-ai (about 6 cents a show), or fix whisper.cpp first.');
 			} else {
 				console.error('whisper.cpp can hang while it starts the GPU on this Mac. Check that no whisper-cli is left running');
-				console.error('(pgrep -fl whisper-cli), then run this again with --no-gpu (on the CPU, slower) or --engine openai (about $0.72 a show).');
+				console.error('(pgrep -fl whisper-cli), then run this again with --no-gpu (on the CPU, slower) or --engine workers-ai (about 6 cents a show).');
 			}
 			process.exit(1);
 		}

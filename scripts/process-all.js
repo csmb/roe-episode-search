@@ -402,7 +402,7 @@ function main() {
 		if (problem) {
 			console.error(`\n${problem}.`);
 			if (opts.noGpu) {
-				console.error('Transcribe with OpenAI instead (about $0.72 a show): node scripts/transcribe-all.js <audio-directory>;');
+				console.error('Transcribe with Workers AI instead (about 6 cents a show): node scripts/transcribe-all.js <audio-directory>;');
 				console.error('this batch then uses those transcripts.');
 			} else {
 				console.error('whisper.cpp can hang while it starts the GPU on this Mac. Check that no whisper-cli is left running');

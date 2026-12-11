@@ -27,8 +27,8 @@
  *      is transcribed
  *   2. a transcript into transcripts/.repair/staging/, never over the live file:
  *      by default whisper.cpp with large-v3-turbo on the GPU (free, about 0.06-
- *      0.09x the show's length), or --engine openai (the pipeline's code, about
- *      $0.75 a show, paid); --parallel shows at a time
+ *      0.09x the show's length), or --engine workers-ai (the pipeline's code, about
+ *      $0.06 a show, paid); --parallel shows at a time
  *   3. checks: it covers the recording, no Whisper loops, at least
  *      --min-word-share of the old D1 transcript's words (loop repeats, echoes
  *      and wrong-language lines not counted; whisper.cpp leaves song lyrics
@@ -36,7 +36,7 @@
  *      junk lines left. Holes of 5+ minutes are noted for review, not refused
  *      (long songs).
  *      A whisper.cpp transcript that fails is made once more with the other
- *      model (--retry-model), then with OpenAI only with --fallback-openai and
+ *      model (--retry-model), then with Workers AI only with --fallback-workers-ai and
  *      within --max-cost. A show that still fails is set aside for the owner
  *      (nothing on the site changes) and the run goes on; three set aside in a
  *      row stop it.
@@ -58,10 +58,10 @@
  *
  * The run keeps its state in transcripts/.repair/progress.json, so it can be
  * stopped and run again: published episodes are skipped, a staged transcript
- * is published without being made again, and OpenAI resumes a show chunk by
+ * is published without being made again, and Workers AI resumes a show chunk by
  * chunk. Any failure while publishing (the step that changes the site) stops
  * the run at once; running transcriptions finish, and their transcripts wait
- * for the next run. So does OpenAI spending that would pass --max-cost
+ * for the next run. So does Workers AI spending that would pass --max-cost
  * (default $0: nothing paid). Each episode has a log,
  * transcripts/.repair/logs/<date>.log. A run keeps the Mac awake (caffeinate).
  *
@@ -74,12 +74,12 @@
  *   --except <dates>        leave these dates out
  *   --acts <letters>        only these acts, e.g. --acts J or --acts L,M
  *   --dry-run               show the plan, each episode's audio, the GPU time and any cost; change nothing
- *   --engine whisper.cpp|openai   how to transcribe the redos (default whisper.cpp; openai is paid)
+ *   --engine whisper.cpp|workers-ai   how to transcribe the redos (default whisper.cpp; workers-ai is paid)
  *   --model <name|file>     whisper.cpp's model: large-v3-turbo (default), large-v3, or a .bin
  *   --retry-model <name|file>   the model for a failed show's second try (default: the other one)
  *   --no-gpu                whisper.cpp on the CPU (much slower; when its GPU start-up hangs)
- *   --fallback-openai       a show whose local transcripts fail twice is done with OpenAI (paid)
- *   --max-cost <dollars>    the most this run may spend on OpenAI (default 0)
+ *   --fallback-workers-ai   a show whose local transcripts fail twice is done with Workers AI (paid)
+ *   --max-cost <dollars>    the most this run may spend on Workers AI (default 0)
  *   --parallel <n>          shows transcribed at once (default 1; they share the GPU); publishing is one at a time
  *   --min-word-share <x>    the share of the old transcript's words a new one needs (default 0.8)
  *   --min-same-show <x>     the share of the old transcript's distinctive words it needs (default 0.7)
@@ -105,7 +105,7 @@ import { readTranscript, writeTranscript } from './transcript-file.js';
 const SCRIPT = path.join(projectRoot, 'scripts', 'repair-archive.js');
 const PROCESS_EPISODE = path.join(projectRoot, 'scripts', 'process-episode.js');
 
-const WHISPER_USD_PER_MIN = 0.006;
+const WHISPER_USD_PER_MIN = 0.000513; // whisper-large-v3-turbo on Workers AI
 const GAP_RETRY_SHARE = 1.04; // the gap retries re-send about 4% more audio
 const JOIN_SLACK_MS = 1_000; // a joined file against the sum of its parts
 const FTS_SAMPLES = 5;
@@ -192,7 +192,7 @@ export function parseWorklist(text) {
 		if (!/^\d{4}-\d{2}-\d{2}$/.test(row.date)) throw new Error(`${where}: the date should be YYYY-MM-DD`);
 		if (!ACTS[row.act]) throw new Error(`${where}: act "${row.act}" isn't one of ${Object.keys(ACTS).join(', ')}`);
 		if (!SOURCES.includes(row.src)) throw new Error(`${where}: src "${row.src}" isn't one of ${SOURCES.join(', ')}`);
-		// A show's length sets its OpenAI estimate, so the cost cap depends on it
+		// A show's length sets its Workers AI estimate, so the cost cap depends on it
 		const showMin = row.show_min === '' || row.show_min == null ? null : Number(row.show_min);
 		if (showMin !== null && !(Number.isFinite(showMin) && showMin > 0)) throw new Error(`${where}: show_min "${row.show_min}" isn't a length in minutes`);
 		if (showMin === null && ['redo', 'join'].includes(ACTS[row.act])) throw new Error(`${where}: a redo needs show_min (its length in minutes)`);
@@ -252,11 +252,11 @@ export function planRow(row, { archiveDir = ARCHIVE_DIR, trialDir = path.join(tr
 }
 
 /** Whisper's price for `minutes` of audio, with the gap retries' extra. */
-export function openaiCost(minutes) {
+export function workersAiCost(minutes) {
 	return Math.round(minutes * WHISPER_USD_PER_MIN * GAP_RETRY_SHARE * 100) / 100;
 }
 
-/** The minutes an OpenAI run of this episode still has to send (a saved partial run is resumed). */
+/** The minutes a Workers AI run of this episode still has to send (a saved partial run is resumed). */
 function minutesLeft(plan) {
 	const partial = path.join(transcriptsDir, '.partial', `${plan.id}.json`);
 	let done = 0;
@@ -299,14 +299,14 @@ export function whisperMinutes(minutes, modelPath, noGpu = false) {
 
 /**
  * The transcription attempts for one episode, in order: the engine, a second
- * whisper.cpp try (retryModel), then OpenAI if the fallback is on. `tried`
+ * whisper.cpp try (retryModel), then Workers AI if the fallback is on. `tried`
  * counts the attempts earlier runs made.
  */
-export function attemptPlan(plan, { engine, model, retryModel, fallbackOpenai }) {
+export function attemptPlan(plan, { engine, model, retryModel, fallbackWorkersAi }) {
 	if (plan.action === 'trial') return [{ engine: 'trial' }];
-	if (engine === 'openai') return [{ engine: 'openai' }];
+	if (engine === 'workers-ai') return [{ engine: 'workers-ai' }];
 	const steps = [{ engine: 'whisper.cpp', model }, { engine: 'whisper.cpp', model: retryModel ?? model }];
-	if (fallbackOpenai) steps.push({ engine: 'openai' });
+	if (fallbackWorkersAi) steps.push({ engine: 'workers-ai' });
 	return steps;
 }
 
@@ -404,7 +404,7 @@ function decodeErrors(file) {
  * an archive file: a join (the pipeline's joiner; checked against the sum of
  * the parts and with a full decode), the site's .m4a made into an MP3, or a raw
  * upload from R2. Made once and kept until the episode is published: a resumed
- * OpenAI run needs the very same file.
+ * Workers AI run needs the very same file.
  * @returns {Promise<{file: string, facts: object}>}
  */
 export async function prepareAudio(plan, { isLocal = false, log = console.log } = {}) {
@@ -470,7 +470,7 @@ class AudioProblem extends Error {}
 const AUDIO_PROBLEM = 3;
 
 /**
- * One transcription, run as its own process (so a long whisper.cpp or OpenAI
+ * One transcription, run as its own process (so a long whisper.cpp or Workers AI
  * run never holds up the publishing): make the audio ready, transcribe it with
  * `job.engine` (or copy the trial transcript), and write the transcript and
  * what the checks need (its audio, and the length of the site's audio) to
@@ -513,7 +513,7 @@ async function runJob(job) {
 	let transcript;
 	if (trial) {
 		transcript = trial;
-	} else if (job.engine === 'openai') {
+	} else if (job.engine === 'workers-ai') {
 		const { transcribeFile } = await import('./transcribe.js');
 		transcript = await transcribeFile(file, plan.id);
 	} else {
@@ -534,7 +534,7 @@ async function runJob(job) {
 	};
 	writeJSON(stagingPath(plan.id), transcript);
 	writeJSON(resultPath(plan.id), result);
-	if (job.engine === 'openai') (await import('./transcribe.js')).clearPartial(plan.id);
+	if (job.engine === 'workers-ai') (await import('./transcribe.js')).clearPartial(plan.id);
 	log(`${plan.date}: staged ${transcript.segments.length} lines to ${minutes(transcript.meta.audio_ms)} min; the site's audio is ${currentSiteMs ? `${minutes(currentSiteMs)} min` : 'missing'}`);
 }
 
@@ -545,7 +545,7 @@ class Run {
 		this.opts = opts;
 		this.db = { isLocal: opts.local };
 		this.progress = fs.existsSync(progressPath()) ? readJSON(progressPath()) : { started_at: new Date().toISOString(), episodes: {} };
-		this.spent = 0; // this run's OpenAI spending, as estimated when each run started
+		this.spent = 0; // this run's Workers AI spending, as estimated when each run started
 		this.failure = null; // the first failure: nothing more starts or publishes
 		this.capped = null; // the cost cap: no more transcriptions start; what is ready still publishes
 		this.forReview = []; // holes to listen to
@@ -653,7 +653,7 @@ class Run {
 			r.steps = stepsKey;
 			this.save();
 		}
-		// A try an earlier run was stopped in the middle of runs again (OpenAI carries on
+		// A try an earlier run was stopped in the middle of runs again (Workers AI carries on
 		// from its last chunk), unless it got as far as its transcript
 		const unfinished = r.attempts.at(-1);
 		if (unfinished && !unfinished.finished_at) {
@@ -692,14 +692,14 @@ class Run {
 				this.setAside(plan, `no transcript passed the checks (${tries.join(' | ')})`);
 				return false;
 			}
-			let reserved = 0; // this try's OpenAI estimate, counted against --max-cost
-			if (step.engine === 'openai') {
-				const cost = openaiCost(minutesLeft(plan));
+			let reserved = 0; // this try's Workers AI estimate, counted against --max-cost
+			if (step.engine === 'workers-ai') {
+				const cost = workersAiCost(minutesLeft(plan));
 				if (!Number.isFinite(cost) || this.spent + cost > this.opts.maxCost) {
 					if (r.attempts.length > 0) {
-						this.setAside(plan, `its local transcripts failed the checks, and OpenAI ($${cost.toFixed(2)}) would take this run past --max-cost $${this.opts.maxCost.toFixed(2)} ($${this.spent.toFixed(2)} spent)`);
+						this.setAside(plan, `its local transcripts failed the checks, and Workers AI ($${cost.toFixed(2)}) would take this run past --max-cost $${this.opts.maxCost.toFixed(2)} ($${this.spent.toFixed(2)} spent)`);
 					} else {
-						this.capped ??= `OpenAI for ${plan.date} ($${cost.toFixed(2)}) would pass --max-cost $${this.opts.maxCost.toFixed(2)} ($${this.spent.toFixed(2)} spent)`;
+						this.capped ??= `Workers AI for ${plan.date} ($${cost.toFixed(2)}) would pass --max-cost $${this.opts.maxCost.toFixed(2)} ($${this.spent.toFixed(2)} spent)`;
 						Object.assign(r, { state: 'not-started', stage: null, updated_at: new Date().toISOString() });
 						this.save();
 						this.note(plan, `not started: ${this.capped}`);
@@ -714,7 +714,7 @@ class Run {
 			r.attempts.push(attempt);
 			Object.assign(r, { state: 'transcribing', stage: 'transcribe', updated_at: attempt.started_at });
 			this.save();
-			this.note(plan, step.engine === 'trial' ? 'installing the trial transcript' : `transcribing (${step.engine}${attempt.model ? `, ${attempt.model}` : ''}${step.engine === 'openai' ? `, about $${openaiCost(minutesLeft(plan)).toFixed(2)}` : ''}); log: ${logPath(plan.date)}`);
+			this.note(plan, step.engine === 'trial' ? 'installing the trial transcript' : `transcribing (${step.engine}${attempt.model ? `, ${attempt.model}` : ''}${step.engine === 'workers-ai' ? `, about $${workersAiCost(minutesLeft(plan)).toFixed(2)}` : ''}); log: ${logPath(plan.date)}`);
 			const job = { plan, engine: step.engine, model: step.model ?? null, timeFactor: step.model ? whisperTimeFactor(step.model, this.opts.noGpu) : null, noGpu: this.opts.noGpu, isLocal: this.opts.local };
 			const { code, output } = await this.child(plan, [SCRIPT, '--job', JSON.stringify(job)]);
 			attempt.finished_at = new Date().toISOString();
@@ -952,7 +952,7 @@ class Run {
 					console.log(`[${stamp()}] ${plan.date} set aside by an earlier run (${r.error}): skipped (--retry-failed to try again)`);
 					continue;
 				}
-				// A fresh start: every try again (an OpenAI one only with --fallback-openai or --engine openai)
+				// A fresh start: every try again (a Workers AI one only with --fallback-workers-ai or --engine workers-ai)
 				Object.assign(r, { attempts: [], state: null, stage: null, error: null });
 				this.save();
 			}
@@ -1000,7 +1000,7 @@ class Run {
 		const other = plans.length - states.reduce((n, s) => n + count(s), 0);
 		console.log(`  published ${count('published')}, lines-only and duration fixes ${count('done')}, left alone ${count('skipped')}, transcribed and waiting to publish ${count('staged')}, set aside for you ${count('set-aside')}, failed ${count('failed')}, not done yet ${other}`);
 		const total = Object.values(this.progress.episodes).reduce((n, e) => n + (e.paid_usd ?? 0), 0);
-		console.log(`  OpenAI: $${this.spent.toFixed(2)} this run (cap $${this.opts.maxCost.toFixed(2)}), $${total.toFixed(2)} in all runs (estimates)`);
+		console.log(`  Workers AI: $${this.spent.toFixed(2)} this run (cap $${this.opts.maxCost.toFixed(2)}), $${total.toFixed(2)} in all runs (estimates)`);
 		if (this.setAsideList.length > 0) {
 			console.log('  Set aside for you (nothing on the site changed; --retry-failed --only <date> tries again):');
 			for (const line of this.setAsideList) console.log(`    ${line}`);
@@ -1057,11 +1057,11 @@ function describeAudio(plan) {
 function dryRun(plans, run) {
 	const o = run.opts;
 	const local = o.engine === 'whisper.cpp'
-		? `whisper.cpp ${[...new Set([o.model, o.retryModel])].map((m) => path.basename(m, '.bin')).join(', then ')}${o.fallbackOpenai ? ', then OpenAI' : ''}${o.noGpu ? ' on the CPU' : ' on the GPU'}`
-		: 'OpenAI (paid)';
-	console.log(`Plan: ${plans.length} episodes; ${local}; ${o.parallel} at a time; OpenAI cap $${o.maxCost.toFixed(2)}; ${o.local ? 'the local D1 copy' : 'PRODUCTION'}\n`);
+		? `whisper.cpp ${[...new Set([o.model, o.retryModel])].map((m) => path.basename(m, '.bin')).join(', then ')}${o.fallbackWorkersAi ? ', then Workers AI' : ''}${o.noGpu ? ' on the CPU' : ' on the GPU'}`
+		: 'Workers AI (paid)';
+	console.log(`Plan: ${plans.length} episodes; ${local}; ${o.parallel} at a time; Workers AI cap $${o.maxCost.toFixed(2)}; ${o.local ? 'the local D1 copy' : 'PRODUCTION'}\n`);
 	let paid = 0;
-	let openaiAll = 0;
+	let workersAiAll = 0;
 	let over = null;
 	let transcribeMinutes = 0;
 	const warnings = [];
@@ -1071,12 +1071,12 @@ function dryRun(plans, run) {
 		const done = ['published', 'done', 'skipped', ...(o.retryFailed ? [] : ['set-aside'])].includes(r?.state);
 		const transcribes = TRANSCRIBED.has(plan.action) && plan.action !== 'trial';
 		const todo = transcribes && !done && !fs.existsSync(stagingPath(plan.id));
-		const cost = transcribes ? openaiCost(minutesLeft(plan)) : 0;
+		const cost = transcribes ? workersAiCost(minutesLeft(plan)) : 0;
 		if (todo) {
-			openaiAll += cost;
+			workersAiAll += cost;
 			transcribeMinutes += plan.minutes ?? 120;
 		}
-		const thisRun = todo && o.engine === 'openai' ? cost : 0;
+		const thisRun = todo && o.engine === 'workers-ai' ? cost : 0;
 		if (thisRun > 0 && over == null && paid + thisRun > o.maxCost) over = plan.date;
 		if (over == null) paid += thisRun;
 		let audio = TRANSCRIBED.has(plan.action) ? describeAudio(plan) : describeAudio({ ...plan, audio: null });
@@ -1096,11 +1096,11 @@ function dryRun(plans, run) {
 		console.log(time
 			? `  whisper.cpp time at the measured ${WHISPER_SPEED[path.basename(o.model, '.bin')][o.noGpu ? 'cpu' : 'gpu'].join('-')}x real time: ${hours(time[0])}-${hours(time[1])} h${o.parallel > 1 ? ' (shows running side by side share the GPU, so not much less)' : ''}; more if the Mac slows down as it heats up, and a failed show's second try with ${path.basename(o.retryModel, '.bin')} comes on top`
 			: `  whisper.cpp time: not measured for ${path.basename(o.model, '.bin')}${o.noGpu ? ' on the CPU' : ''}`);
-		console.log(`  Paid: $0${o.fallbackOpenai ? `; OpenAI only for a show whose local transcripts both fail, within the $${o.maxCost.toFixed(2)} cap` : ' (no OpenAI: --fallback-openai is off)'}`);
+		console.log(`  Paid: $0${o.fallbackWorkersAi ? `; Workers AI only for a show whose local transcripts both fail, within the $${o.maxCost.toFixed(2)} cap` : ' (no Workers AI: --fallback-workers-ai is off)'}`);
 	} else {
-		console.log(`  Paid: $${paid.toFixed(2)} of OpenAI this run, within the $${o.maxCost.toFixed(2)} cap${over ? `; it would stop before ${over} (raise --max-cost to go further)` : ''}`);
+		console.log(`  Paid: $${paid.toFixed(2)} of Workers AI this run, within the $${o.maxCost.toFixed(2)} cap${over ? `; it would stop before ${over} (raise --max-cost to go further)` : ''}`);
 	}
-	console.log(`  (All of them with OpenAI instead: $${openaiAll.toFixed(2)})`);
+	console.log(`  (All of them with Workers AI instead: $${workersAiAll.toFixed(2)})`);
 	for (const w of warnings) console.log(`  warning: ${w}`);
 	console.log('\nNothing was changed (--dry-run).');
 }
@@ -1110,8 +1110,8 @@ function dryRun(plans, run) {
 const USAGE = `Usage: node scripts/repair-archive.js --worklist <file.csv> [--dry-run] [options]
   --only <dates> | --except <dates> | --acts <letters>   which episodes
   --model <name|file> --retry-model <name|file> --no-gpu  whisper.cpp (default ${DEFAULT_MODEL}, then the other; models: ${Object.keys(WHISPER_MODELS).join(', ')})
-  --engine openai | --fallback-openai                     OpenAI for every show, or for a show whose local tries fail (paid)
-  --max-cost <dollars>                                    the most this run may spend on OpenAI (default 0)
+  --engine workers-ai | --fallback-workers-ai             Workers AI for every show, or for a show whose local tries fail (paid)
+  --max-cost <dollars>                                    the most this run may spend on Workers AI (default 0)
   --parallel <n>  --min-word-share <x>  --min-same-show <x>  --trial-dir <dir>  --retry-failed  --local`;
 
 function listOf(value) {
@@ -1191,7 +1191,7 @@ async function main() {
 	loadEnv();
 	const { flags, rest } = parseFlags(argv, {
 		'--worklist': 'value', '--only': 'value', '--except': 'value', '--acts': 'value', '--dry-run': 'flag',
-		'--engine': 'value', '--model': 'value', '--retry-model': 'value', '--no-gpu': 'flag', '--fallback-openai': 'flag',
+		'--engine': 'value', '--model': 'value', '--retry-model': 'value', '--no-gpu': 'flag', '--fallback-workers-ai': 'flag',
 		'--max-cost': 'value', '--parallel': 'value', '--min-word-share': 'value', '--min-same-show': 'value', '--trial-dir': 'value',
 		'--retry-failed': 'flag', '--local': 'flag',
 	}, USAGE);
@@ -1204,7 +1204,7 @@ async function main() {
 		process.exit(1);
 	};
 	if (rest.length > 0 || !flags.worklist) stop('--worklist is needed');
-	if (flags.engine && !['openai', 'whisper.cpp'].includes(flags.engine)) stop('--engine is openai or whisper.cpp');
+	if (flags.engine && !['workers-ai', 'whisper.cpp'].includes(flags.engine)) stop('--engine is workers-ai or whisper.cpp');
 	const number = (flag, fallback, ok) => {
 		if (flags[flag] === undefined) return fallback;
 		const v = Number(flags[flag]);
@@ -1224,7 +1224,7 @@ async function main() {
 		model,
 		retryModel,
 		noGpu: !!flags['no-gpu'],
-		fallbackOpenai: !!flags['fallback-openai'],
+		fallbackWorkersAi: !!flags['fallback-workers-ai'],
 		maxCost: number('max-cost', 0, (v) => v >= 0),
 		parallel: number('parallel', 1, (v) => Number.isInteger(v) && v >= 1),
 		minWordShare: number('min-word-share', MIN_WORD_SHARE, (v) => v >= 0 && v <= 2),
@@ -1237,7 +1237,7 @@ async function main() {
 	// test folder of its own it would mix with the real repair's (and a later production run would
 	// skip what it had "published" locally)
 	if (opts.local && !process.env.ROE_PERSIST_TO && !flags['dry-run']) stop('--local needs ROE_PERSIST_TO=<folder>: a test run keeps its transcripts, backups and repair state there');
-	if (opts.fallbackOpenai && opts.engine !== 'whisper.cpp') stop('--fallback-openai goes with --engine whisper.cpp');
+	if (opts.fallbackWorkersAi && opts.engine !== 'whisper.cpp') stop('--fallback-workers-ai goes with --engine whisper.cpp');
 
 	const rows = parseWorklist(fs.readFileSync(path.resolve(flags.worklist), 'utf-8'));
 	const only = listOf(flags.only);
@@ -1274,10 +1274,10 @@ async function main() {
 	const missing = plans.flatMap((p) => (p.audio?.kind === 'archive' ? [p.audio.file] : p.audio?.kind === 'join' ? p.audio.parts.map((x) => x.file) : []))
 		.filter((f) => !fs.existsSync(f));
 	if (missing.length > 0) quit(`Audio missing from the archive:\n  ${missing.join('\n  ')}`);
-	if ((opts.engine === 'openai' || opts.fallbackOpenai) && toTranscribe.length > 0 && !process.env.OPENAI_API_KEY) quit('OPENAI_API_KEY is not set (add it to .env)');
+	if ((opts.engine === 'workers-ai' || opts.fallbackWorkersAi) && toTranscribe.length > 0 && !(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN)) quit('CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN must be set (add them to .env)');
 	keepAwake();
-	const models = opts.engine === 'whisper.cpp' ? ` (${[...new Set([opts.model, opts.retryModel])].map((m) => path.basename(m, '.bin')).join(', then ')}${opts.fallbackOpenai ? ', then OpenAI' : ''}${opts.noGpu ? '; on the CPU' : ''})` : '';
-	console.log(`[${stamp()}] ${plans.length} episodes from ${path.basename(flags.worklist)} on ${opts.local ? 'the local D1 copy' : 'PRODUCTION'}; engine ${opts.engine}${models}, ${opts.parallel} at a time; OpenAI cap $${opts.maxCost.toFixed(2)}`);
+	const models = opts.engine === 'whisper.cpp' ? ` (${[...new Set([opts.model, opts.retryModel])].map((m) => path.basename(m, '.bin')).join(', then ')}${opts.fallbackWorkersAi ? ', then Workers AI' : ''}${opts.noGpu ? '; on the CPU' : ''})` : '';
+	console.log(`[${stamp()}] ${plans.length} episodes from ${path.basename(flags.worklist)} on ${opts.local ? 'the local D1 copy' : 'PRODUCTION'}; engine ${opts.engine}${models}, ${opts.parallel} at a time; Workers AI cap $${opts.maxCost.toFixed(2)}`);
 	if (opts.engine === 'whisper.cpp' && toTranscribe.length > 0) {
 		// L9's start-up test, for each model, before the first show
 		for (const m of new Set([opts.model, opts.retryModel])) {
