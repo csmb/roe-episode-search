@@ -1,7 +1,8 @@
 /**
  * Clean Whisper transcription artifacts from segments.
  * Removes: zero-duration, consecutive duplicates, internal loops, hallucinations,
- * wrong-language lines, read-back spelling hints and invented web addresses.
+ * wrong-language lines, read-back spelling hints, invented web addresses and
+ * subtitle credits.
  */
 
 import { PROMPT_TERMS, normalizeTerm } from './whisper-prompt.js';
@@ -27,6 +28,18 @@ export function isMostlyNonLatin(text) {
  */
 export function isBareWebAddress(text) {
   return /^https?:\/\/\S+$/i.test(text.trim().replace(/[.,!?]+$/, ''));
+}
+
+/**
+ * True when a line is a subtitle credit: Whisper learned them from film
+ * subtitles and writes them over music ("Sous-titrage ST' 501" over the opening
+ * song of 2026-11-19, from Workers AI's whisper-large-v3-turbo). Only a line
+ * that starts with a credit, or names Amara.org, counts: "I've got subtitles
+ * for that" is talk.
+ */
+export function isSubtitleCredit(text) {
+  const t = text.trim().toLowerCase();
+  return /^(sous-titr|untertitel|subtitles by)/.test(t) || t.includes('amara.org');
 }
 
 /**
@@ -113,8 +126,8 @@ export function cleanSegments(segments) {
     // Drop hallucinated short phrases
     if (hallucinated.has(seg.text.trim().toLowerCase())) continue;
 
-    // Drop wrong-language gibberish, read-back spelling hints and invented web addresses
-    if (isMostlyNonLatin(seg.text) || isPromptEcho(seg.text) || isBareWebAddress(seg.text)) continue;
+    // Drop wrong-language gibberish, read-back spelling hints, invented web addresses and subtitle credits
+    if (isMostlyNonLatin(seg.text) || isPromptEcho(seg.text) || isBareWebAddress(seg.text) || isSubtitleCredit(seg.text)) continue;
 
     cleaned.push(seg);
   }

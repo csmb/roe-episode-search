@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyWordCorrections, cleanSegments, dropRepeatedLines, findLoops, isBareWebAddress, isMostlyNonLatin, isPromptEcho } from '../src/clean-segments.js';
+import { applyWordCorrections, cleanSegments, dropRepeatedLines, findLoops, isBareWebAddress, isMostlyNonLatin, isPromptEcho, isSubtitleCredit } from '../src/clean-segments.js';
 
 describe('cleanSegments', () => {
   it('removes zero-duration segments', () => {
@@ -103,6 +103,17 @@ describe('isPromptEcho', () => {
   });
 });
 
+describe('isSubtitleCredit', () => {
+  it('catches the credits Whisper invents over music', () => {
+    for (const t of ["Sous-titrage ST' 501", "Sous-titres réalisés par la communauté d'Amara.org",
+      'Subtitles by the Amara.org community', 'Untertitel im Auftrag des ZDF, 2017']) expect(isSubtitleCredit(t)).toBe(true);
+  });
+
+  it('keeps real talk about subtitles', () => {
+    for (const t of ["So I've got subtitles for that.", 'Do you watch with subtitles on?']) expect(isSubtitleCredit(t)).toBe(false);
+  });
+});
+
 describe('cleanSegments wrong-language, prompt-echo and web-address lines', () => {
   it('drops them and keeps the rest', () => {
     const result = cleanSegments([
@@ -113,6 +124,14 @@ describe('cleanSegments wrong-language, prompt-echo and web-address lines', () =
       { start_ms: 16000, end_ms: 46000, text: 'https://www.youtube.com.com' },
     ]);
     expect(result.map(s => s.text)).toEqual(['Good morning, San Francisco!', 'Café au lait at the Ferry Building.']);
+  });
+
+  it("drops a subtitle credit (2026-11-19 at 0:30, Workers AI)", () => {
+    const result = cleanSegments([
+      { start_ms: 0, end_ms: 2000, text: "Sous-titrage ST' 501" },
+      { start_ms: 2000, end_ms: 4000, text: 'Good morning!' },
+    ]);
+    expect(result.map(s => s.text)).toEqual(['Good morning!']);
   });
 });
 
