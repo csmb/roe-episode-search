@@ -228,4 +228,25 @@ describe('applyWordCorrections', () => {
     expect(once).toBe('Suldrew ran Bay to Breakers');
     expect(applyWordCorrections(once)).toBe(once);
   });
+
+  it('spells B. Hutch, the artist Lisa sends in, the way the show does (lines from the 2020-2026 transcripts)', () => {
+    expect(applyWordCorrections('b hutch conjuring a hotel chelsea balcony')).toBe('B. Hutch conjuring a hotel chelsea balcony');
+    expect(applyWordCorrections('So hello goes out to Lisa and B Hutch.')).toBe('So hello goes out to Lisa and B. Hutch.');
+    expect(applyWordCorrections("B-Hutch's birthday")).toBe("B. Hutch's birthday");
+    expect(applyWordCorrections('a B.Hutch painting')).toBe('a B. Hutch painting');
+    expect(applyWordCorrections('Bee Hutch artwork')).toBe('B. Hutch artwork');
+    expect(applyWordCorrections('Be hutch paints peace')).toBe('B. Hutch paints peace');
+    expect(applyWordCorrections('some Beehutch, some Behutch')).toBe('some B. Hutch, some B. Hutch');
+    expect(applyWordCorrections("luxuriating in Bea Hutch's final,")).toBe("luxuriating in B. Hutch's final,");
+    expect(applyWordCorrections("Details from Brie Hutch's What We Saw")).toBe("Details from B. Hutch's What We Saw");
+  });
+
+  it('leaves B. Hutch, other Hutches and the furniture alone', () => {
+    for (const text of ['Lisa and B. Hutch', 'Ella Hill Hutch, Unity Center.', 'we have a hutch that takes up', 'Bobby Hutcherson',
+      "B Hutch and Abby Hutch's mom", 'Be hutched. I like it.', 'Club hutch', 'a bxhutch']) {
+      const once = applyWordCorrections(text);
+      expect(once).toBe(text.replace(/^B Hutch/, 'B. Hutch'));
+      expect(applyWordCorrections(once)).toBe(once);
+    }
+  });
 });

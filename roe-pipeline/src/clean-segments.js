@@ -70,6 +70,16 @@ export const WORD_CORRECTIONS = {
   'beta-breakers': 'Bay to Breakers',
   chalico: 'Shalico',
   chaleco: 'Shalico',
+  // B. Hutch, the New York artist whose paintings Lisa sends in (the owner, 2026-12-12)
+  'b hutch': 'B. Hutch',
+  'b-hutch': 'B. Hutch',
+  'b.hutch': 'B. Hutch',
+  'bee hutch': 'B. Hutch',
+  'be hutch': 'B. Hutch',
+  'beehutch': 'B. Hutch',
+  'behutch': 'B. Hutch',
+  'bea hutch': 'B. Hutch',
+  'brie hutch': 'B. Hutch',
 };
 
 // Corrections that need more than whole words. "soldier" is Suldrew, the
@@ -80,6 +90,7 @@ export const WORD_CORRECTIONS = {
 // Suldrew" four times in a James Baldwin clip.
 const CORRECTION_PATTERNS = {
   soldier: '(?<!\\b(?:toy|foot|buffalo|unknown|tin)\\s+)\\bsoldier\\b(?!\\s+boys?\\b)',
+  'b.hutch': '\\bb\\.hutch\\b', // a dot, not any letter
 };
 
 /** Where a correction applies in a text: its key as whole words, or its own pattern. */
