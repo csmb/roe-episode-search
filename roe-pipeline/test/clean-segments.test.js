@@ -257,6 +257,8 @@ describe('applyWordCorrections', () => {
     expect(applyWordCorrections("Rollover Easy's shirt")).toBe("Roll Over Easy's shirt");
     expect(applyWordCorrections('rollover easy at Hamburger Haven')).toBe('Roll Over Easy at Hamburger Haven');
     expect(applyWordCorrections('Rollover Easy. Organic coffee')).toBe('Roll Over Easy. Organic coffee');
+    expect(applyWordCorrections('another week to buy a rollover-easy mug.')).toBe('another week to buy a Roll Over Easy mug.');
+    expect(applyWordCorrections('rollover-easy-specific thing.')).toBe('Roll Over Easy-specific thing.');
   });
 
   it('leaves the web address, the email, other rollovers and Roll Over Easy alone', () => {
@@ -267,7 +269,7 @@ describe('applyWordCorrections', () => {
       "that's the only way to search posts hashtag rollover easy oh", '#rollover easy',
       // the Mastodon handle, rollovereasy@sfba.social (2023-2024)
       'And Mastodon, we are Rollover Easy at sfba.social.', 'We are Rollover Easy at SFBA Social.', "We're rollover easy at S-F-E-A dot social.",
-      "it and again we're rollover easy at mastodon.social on twitter"]) {
+      "it and again we're rollover easy at mastodon.social on twitter", 'bff.fm/shows/rollover-easy', 'rollover-easy.org']) {
       expect(applyWordCorrections(text)).toBe(text);
     }
   });
