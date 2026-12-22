@@ -80,6 +80,9 @@ export const WORD_CORRECTIONS = {
   'behutch': 'B. Hutch',
   'bea hutch': 'B. Hutch',
   'brie hutch': 'B. Hutch',
+  // The show's own name is two words (the owner, 2026-12-22, after 2026-12-17's
+  // title came out "Happy 13th Birthday Rollover Easy!")
+  'rollover easy': 'Roll Over Easy',
 };
 
 // Corrections that need more than whole words. "soldier" is Suldrew, the
@@ -91,6 +94,11 @@ export const WORD_CORRECTIONS = {
 const CORRECTION_PATTERNS = {
   soldier: '(?<!\\b(?:toy|foot|buffalo|unknown|tin)\\s+)\\bsoldier\\b(?!\\s+boys?\\b)',
   'b.hutch': '\\bb\\.hutch\\b', // a dot, not any letter
+  // Not in a web address, the email, the Mastodon handle or the hashtag said with
+  // a space ("rollover easy.org", "rollover easy dot org", "rollover easy at
+  // gmail.com", "rollover easy at sfba.social", "bff.fm slash shows slash
+  // rollover easy", "hashtag rollover easy"): those stay as said
+  'rollover easy': '(?<!(?:slash|/|hashtag|#)\\s*)\\brollover easy\\b(?!(?:\\s*\\.|\\s+dot\\s+)(?:org|com|net)\\b|\\s*@|\\s+at\\s+(?:g?mail|sfba|s-f-[a-z]-a|mastodon)\\b)',
 };
 
 /** Where a correction applies in a text: its key as whole words, or its own pattern. */

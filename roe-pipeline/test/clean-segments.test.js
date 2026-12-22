@@ -249,4 +249,26 @@ describe('applyWordCorrections', () => {
       expect(applyWordCorrections(once)).toBe(once);
     }
   });
+
+  it('spells the show Roll Over Easy, two words (lines from the 2014-2026 transcripts)', () => {
+    expect(applyWordCorrections('Merry birthday, Rollover Easy.')).toBe('Merry birthday, Roll Over Easy.');
+    expect(applyWordCorrections("you're listening to rollover easy on bff.fm")).toBe("you're listening to Roll Over Easy on bff.fm");
+    expect(applyWordCorrections('Adrian Spinelli, Rollover Easy contributor')).toBe('Adrian Spinelli, Roll Over Easy contributor');
+    expect(applyWordCorrections("Rollover Easy's shirt")).toBe("Roll Over Easy's shirt");
+    expect(applyWordCorrections('rollover easy at Hamburger Haven')).toBe('Roll Over Easy at Hamburger Haven');
+    expect(applyWordCorrections('Rollover Easy. Organic coffee')).toBe('Roll Over Easy. Organic coffee');
+  });
+
+  it('leaves the web address, the email, other rollovers and Roll Over Easy alone', () => {
+    for (const text of ['www.rollovereasy.org.', 'you hit rollovereasy.org', 'Tweet in at RollOverEasy.', 'We never got rollovereasy.com.',
+      'write rollovereasy@gmail.com', 'i guess it is rollover easy.org is one', 'but now rollover easy dot org yeah',
+      'or rollover easy at gmail.com i think', 'rollover easy @gmail', 'an IRA rollover', 'And this is Roll Over Easy on BFF.fm.',
+      'the archive at bff.fm slash shows slash rollover easy', 'iTunes.com slash Steve Jobs backslash Rollover Easy.', 'bff.fm/rollover easy',
+      "that's the only way to search posts hashtag rollover easy oh", '#rollover easy',
+      // the Mastodon handle, rollovereasy@sfba.social (2023-2024)
+      'And Mastodon, we are Rollover Easy at sfba.social.', 'We are Rollover Easy at SFBA Social.', "We're rollover easy at S-F-E-A dot social.",
+      "it and again we're rollover easy at mastodon.social on twitter"]) {
+      expect(applyWordCorrections(text)).toBe(text);
+    }
+  });
 });
