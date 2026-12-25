@@ -5,6 +5,7 @@
  */
 
 import { PROMPT_TERMS, normalizeTerm } from './whisper-prompt.js';
+import { applyWordCorrections } from './clean-segments.js';
 import { isHost } from './hosts.js';
 import { apiError, TIMEOUT_MS } from './limits.js';
 
@@ -178,8 +179,10 @@ export async function composeSummary(episodeId, segments, openaiApiKey, duration
   } catch {
     throw new Error('The summary reply was not readable JSON');
   }
-  const title = typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title.trim() : neutralTitle(episodeId);
-  const summary = typeof parsed.summary === 'string' ? parsed.summary.trim() : '';
+  // The transcript's spellings, for what GPT copied from a line written before a
+  // correction existed ("Happy 13th Birthday Rollover Easy!", 2026-12-17).
+  const title = typeof parsed.title === 'string' && parsed.title.trim() ? applyWordCorrections(parsed.title.trim()) : neutralTitle(episodeId);
+  const summary = typeof parsed.summary === 'string' ? applyWordCorrections(parsed.summary.trim()) : '';
   if (!summary) throw new Error('The summary reply had no summary');
 
   const named = (Array.isArray(parsed.guests) ? parsed.guests : [])

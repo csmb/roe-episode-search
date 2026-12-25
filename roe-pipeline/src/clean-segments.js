@@ -84,13 +84,14 @@ export const WORD_CORRECTIONS = {
   // title came out "Happy 13th Birthday Rollover Easy!")
   'rollover easy': 'Roll Over Easy',
   'rollover-easy': 'Roll Over Easy', // "a rollover-easy mug"
+  'roll-over easy': 'Roll Over Easy',
 };
 
 // The show's name, but not in a web address, the email, the Mastodon handle or
 // the hashtag said with a space ("rollover easy.org", "rollover easy dot org",
 // "rollover easy at gmail.com", "rollover easy at sfba.social", "bff.fm slash
 // shows slash rollover easy", "hashtag rollover easy"): those stay as said.
-const showName = (sep) => `(?<!(?:slash|/|hashtag|#)\\s*)\\brollover${sep}easy\\b(?!(?:\\s*\\.|\\s+dot\\s+)(?:org|com|net)\\b|\\s*@|\\s+at\\s+(?:g?mail|sfba|s-f-[a-z]-a|mastodon)\\b)`;
+const showName = (name) => `(?<!(?:slash|/|hashtag|#)\\s*)\\b${name}\\b(?!(?:\\s*\\.|\\s+dot\\s+)(?:org|com|net)\\b|\\s*@|\\s+at\\s+(?:g?mail|sfba|s-f-[a-z]-a|mastodon)\\b)`;
 
 // Corrections that need more than whole words. "soldier" is Suldrew, the
 // listener, except in "Toy Soldier" (a coffee shop) and "Soldier Boy" (a
@@ -101,8 +102,9 @@ const showName = (sep) => `(?<!(?:slash|/|hashtag|#)\\s*)\\brollover${sep}easy\\
 const CORRECTION_PATTERNS = {
   soldier: '(?<!\\b(?:toy|foot|buffalo|unknown|tin)\\s+)\\bsoldier\\b(?!\\s+boys?\\b)',
   'b.hutch': '\\bb\\.hutch\\b', // a dot, not any letter
-  'rollover easy': showName(' '),
-  'rollover-easy': showName('-'),
+  'rollover easy': showName('rollover easy'),
+  'rollover-easy': showName('rollover-easy'),
+  'roll-over easy': showName('roll-over easy'),
 };
 
 /** Where a correction applies in a text: its key as whole words, or its own pattern. */

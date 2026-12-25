@@ -92,6 +92,14 @@ describe('composeSummary', () => {
     expect(calls.every(c => c.init?.signal instanceof AbortSignal)).toBe(true);
   });
 
+  it("spells the title and summary the way the transcript's corrections do", async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    stubOpenAI(() => chat(JSON.stringify({ title: 'Happy 13th Birthday Rollover Easy!', summary: 'Rollover Easy turned 13 at Hamburger Haven.', guests: [] })));
+    const out = await composeSummary(EP, show, 'sk-test', TWO_HOURS);
+    expect(out.title).toBe('Happy 13th Birthday Roll Over Easy!');
+    expect(out.summary).toBe('Roll Over Easy turned 13 at Hamburger Haven.');
+  });
+
   it('throws on a cut-off or unreadable reply instead of publishing it', async () => {
     stubOpenAI(() => chat('{"title": "Stairway', 'length'));
     await expect(composeSummary(EP, show, 'sk-test', TWO_HOURS)).rejects.toThrow('cut off');
